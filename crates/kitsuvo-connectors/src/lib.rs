@@ -303,40 +303,10 @@ pub async fn login(name: &str, config: &Connector, approvals: &[String]) -> Resu
     let authorization = state.get_authorization_url().await?;
     // Intentional browser handoff: provider scope consent must remain visible.
     webbrowser::open(&authorization).context("Cannot open the provider's consent page")?;
-    let (mut stream, _) = tokio::time::timeout(Duration::from_secs(300), listener.accept())
-        .await
-        .context("Authorization timed out")??;
-    // TCP reads may split the request line and headers across packets.
-    let bytes = tokio::time::timeout(Duration::from_secs(10), async {
-        let mut bytes = Vec::new();
-        let mut buffer = [0u8; 1024];
-        loop {
-            let size = stream.read(&mut buffer).await?;
-            if size == 0 {
-                bail!("Incomplete OAuth callback");
-            }
-            bytes.extend_from_slice(&buffer[..size]);
-            if bytes.len() > 8192 {
-                bail!("OAuth callback headers exceed limit");
-            }
-            if bytes.windows(4).any(|part| part == b"\r\n\r\n") {
-                break;
-            }
-        }
-        Ok::<_, anyhow::Error>(bytes)
-    })
-    .await
-    .context("OAuth callback timed out")??;
-    let request = std::str::from_utf8(&bytes).context("Invalid OAuth callback")?;
-    let path = request
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix("GET "))
-        .and_then(|line| line.split(' ').next())
-        .context("Invalid OAuth callback method")?;
-    if !path.starts_with("/callback?") {
-        bail!("Invalid callback path");
-    }
+    let (mut stream, path) =
+        tokio::time::timeout(Duration::from_secs(300), accept_callback(&listener))
+            .await
+            .context("Authorization timed out")??;
     let callback = format!("http://127.0.0.1:{}{path}", listener.local_addr()?.port());
     let success = state.handle_callback_url(&callback).await.is_ok();
     let body = if success {
@@ -355,6 +325,78 @@ pub async fn login(name: &str, config: &Connector, approvals: &[String]) -> Resu
     }
     Ok(())
 }
+/// Reads one request and returns it with its path when it is the provider's
+/// redirect. Any other request is answered 404; a silent connection is dropped.
+async fn read_callback(
+    mut stream: tokio::net::TcpStream,
+) -> Option<(tokio::net::TcpStream, String)> {
+    // TCP reads may split the request line and headers across packets.
+    let bytes = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut bytes = Vec::new();
+        let mut buffer = [0u8; 1024];
+        loop {
+            let size = stream.read(&mut buffer).await.ok()?;
+            if size == 0 {
+                return None;
+            }
+            bytes.extend_from_slice(&buffer[..size]);
+            if bytes.len() > 8192 {
+                return None;
+            }
+            if bytes.windows(4).any(|part| part == b"\r\n\r\n") {
+                return Some(bytes);
+            }
+        }
+    })
+    .await
+    .ok()??;
+    let path = std::str::from_utf8(&bytes)
+        .ok()?
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("GET "))
+        .and_then(|line| line.split(' ').next())
+        .filter(|path| path.starts_with("/callback?"))
+        .map(str::to_owned);
+    match path {
+        Some(path) => Some((stream, path)),
+        None => {
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+            None
+        }
+    }
+}
+
+/// Waits for the provider's redirect to `/callback?…`.
+///
+/// A browser may first open a connection it never uses, or ask for
+/// `/favicon.ico`. Taking only the first connection made such a sign-in fail,
+/// so connections are read side by side and only the redirect ends the wait.
+/// The caller bounds the total time; the SDK still validates state and code.
+async fn accept_callback(
+    listener: &tokio::net::TcpListener,
+) -> Result<(tokio::net::TcpStream, String)> {
+    let mut readers = tokio::task::JoinSet::new();
+    loop {
+        tokio::select! {
+            // Bounded: further connections wait in the listen queue.
+            accepted = listener.accept(), if readers.len() < 8 => {
+                let (stream, _) = accepted?;
+                readers.spawn(read_callback(stream));
+            }
+            Some(finished) = readers.join_next() => {
+                if let Ok(Some(callback)) = finished {
+                    return Ok(callback);
+                }
+            }
+        }
+    }
+}
+
 pub async fn disconnect(name: &str, config: &Connector) -> Result<()> {
     let Connector::Http { url } = config else {
         bail!("No OAuth credentials for a stdio connector");
@@ -450,6 +492,44 @@ mod tests {
         ] {
             assert!(validate_url(value).is_ok(), "{value}");
         }
+    }
+    #[tokio::test]
+    async fn oauth_callback_survives_idle_and_unrelated_browser_connections() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let started = std::time::Instant::now();
+        let client = tokio::spawn(async move {
+            // A speculative connection that never sends anything, kept open.
+            let idle = tokio::net::TcpStream::connect(address).await.unwrap();
+            let mut favicon = tokio::net::TcpStream::connect(address).await.unwrap();
+            favicon
+                .write_all(b"GET /favicon.ico HTTP/1.1\r\nHost: x\r\n\r\n")
+                .await
+                .unwrap();
+            let mut reply = Vec::new();
+            favicon.read_to_end(&mut reply).await.unwrap();
+            assert!(reply.starts_with(b"HTTP/1.1 404 "));
+            // The redirect itself, split across two packets.
+            let mut callback = tokio::net::TcpStream::connect(address).await.unwrap();
+            callback
+                .write_all(b"GET /callback?code=abc&st")
+                .await
+                .unwrap();
+            callback.flush().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            callback
+                .write_all(b"ate=xyz HTTP/1.1\r\nHost: x\r\n\r\n")
+                .await
+                .unwrap();
+            (idle, callback)
+        });
+        let (_, path) = tokio::time::timeout(Duration::from_secs(5), accept_callback(&listener))
+            .await
+            .expect("an idle first connection must not block the redirect")
+            .unwrap();
+        assert_eq!(path, "/callback?code=abc&state=xyz");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        drop(client.await.unwrap());
     }
     #[test]
     fn approvals_are_exact_and_do_not_cross_connectors() {

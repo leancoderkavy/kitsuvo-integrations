@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "Kitsuvo",
-    "version": "0.2.13",
+    "version": "0.2.14",
     "title": "Kitsuvo",
     "icons": [
       {
@@ -220,7 +220,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -239,7 +240,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -326,7 +330,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -345,7 +350,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -432,7 +440,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -451,7 +460,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -538,7 +550,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -557,7 +570,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -741,7 +757,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -760,7 +777,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -908,7 +928,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -927,7 +948,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -1058,7 +1082,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -1077,7 +1102,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -1216,7 +1244,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -1235,7 +1264,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -1361,7 +1393,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -1380,7 +1413,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -1934,7 +1970,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -1953,7 +1990,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -2080,7 +2120,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -2099,7 +2140,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -2253,7 +2297,8 @@
               "execution": {
                 "enum": [
                   "acknowledged",
-                  "unknown"
+                  "unknown",
+                  "not_executed"
                 ],
                 "type": "string"
               },
@@ -2272,7 +2317,10 @@
                 "type": "string"
               },
               "retry": {
-                "const": "inspect_before_retry",
+                "enum": [
+                  "inspect_before_retry",
+                  "retry_after_fix"
+                ],
                 "type": "string"
               },
               "tab": {
@@ -2768,10 +2816,20 @@
                 "type": "string",
                 "x-mcp-access": "direct"
               },
+              "hidden_week": {
+                "description": "Opt-in weekly counts (AI answers hidden, AI-built results hidden, pages blocked) kept on this computer for the start page card. Counts only, never addresses, searches or times; private tabs and the isolated agent profile are never counted. Off by default; turning it off deletes the counts.",
+                "type": "boolean",
+                "x-mcp-access": "review"
+              },
               "history_enabled": {
                 "description": "Record visited pages in local history.",
                 "type": "boolean",
                 "x-mcp-access": "review"
+              },
+              "human_mode": {
+                "description": "Opt-in Human mode: reorders organic search results so discussions and older pages come first; off by default and never hides results.",
+                "type": "boolean",
+                "x-mcp-access": "direct"
               },
               "interface_language": {
                 "description": "Configure interface language.",

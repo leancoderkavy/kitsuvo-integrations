@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kitsuvo \u2014 AI site filter",
-  "version": "0.1.19",
+  "version": "0.1.21",
   "description": "Less AI in search: optionally hide AI answers and likely AI-built results, with local builder evidence for each page.",
   "homepage_url": "https://kitsuvo.com/extensions",
   "icons": {
@@ -79,6 +79,7 @@
     "scripts": [
       "rules.js",
       "detector.js",
+      "hidden-week.js",
       "background.js"
     ],
     "persistent": false

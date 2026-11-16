@@ -22,7 +22,7 @@ the cloud relay connector, a Rust MCP client, and browser-extension developer
 previews. The browser itself is a separate download.
 
 > **Get Kitsuvo:** [kitsuvo.com](https://kitsuvo.com/#get)
-> for Windows (64-bit) and macOS (Apple silicon and Intel). Free, no account.
+> for Windows (64-bit) and macOS (Apple silicon; Intel Macs keep their last build). Free, no account.
 > First-launch prompts are explained at [kitsuvo.com/install](https://kitsuvo.com/install).
 > The plugins start the installed browser; they do not install it. The filter
 > is also available as a [browser extension](#browser-extensions).
