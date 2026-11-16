@@ -19,7 +19,7 @@ await writeFile(path.join(profile, 'agent/state.json'), JSON.stringify({ setting
   settings: { local_only: true, auto_update: false, block_ai: false, spoof_warn: false, jev_auto: false, claude_auto: false } }));
 const fixture = createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.end(`<title>Compatibility ${req.url}</title><h1>Owned fixture ${req.url}</h1><a href="/next">Next page</a>`);
+  res.end(`<title>Compatibility ${req.url}</title><h1>Owned fixture ${req.url}</h1><a href="/next">Next page</a>${req.url === '/sign-in' ? '<input type="password" aria-label="Owned password fixture">' : ''}`);
 });
 await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${fixture.address().port}`, clients = [], checks = [];
@@ -60,8 +60,11 @@ try {
     await assert.rejects(adapter.call('browser_snapshot', { browser: targets[1 - index] }), /substitute/);
     check(`task-${index}: adapter cannot retarget`, true);
     status ??= json(await call(client, 'browser_status', { browser }));
-    const denied = await client.callTool({ name: 'browser_navigate', arguments: { browser, url: 'https://accounts.google.com/' } });
-    check(`task-${index}: protected sign-in refused`, denied.isError === true);
+    // Sensitive access is enabled by default since e979b196d. Keep this check
+    // on an owned loopback form instead of navigating to an external account.
+    check(`task-${index}: sensitive access reported`, status.allow_sensitive === true);
+    const signIn = await client.callTool({ name: 'browser_navigate', arguments: { browser, url: `${base}/sign-in` } });
+    check(`task-${index}: owned sign-in follows access policy`, signIn.isError !== true);
     if (values.app) {
       check(`task-${index}: App resource discovered`, (await client.listResources()).resources.some(resource => resource.uri === 'ui://kitsuvo/browser.html'));
       const resource = await client.readResource({ uri: 'ui://kitsuvo/browser.html' });
