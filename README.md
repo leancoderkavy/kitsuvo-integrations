@@ -194,8 +194,10 @@ establish approval in any AI-client directory.
   direct MCP configuration when you want a separate persistent profile. Check
   `browser_status` for your installed build. The packages do not enable
   `--allow-sensitive`.
-- **Sensitive pages are refused.** Sign-in pages and password fields are not
-  driven.
+- **Sensitive access is available.** Current Mac builds allow agent access to
+  sign-in pages and password fields by default. Review the selected profile and
+  client permissions before connecting an agent. Private tabs and Stop remain
+  separate access controls.
 - **Local by default.** The plugin adds no analytics and no Kitsuvo-hosted
   upload service. Kitsuvo itself sends no telemetry.
 - **What the AI client sees.** Tool arguments (URLs and any text you ask it to
@@ -232,9 +234,9 @@ image capture is unavailable. On Linux or ChromeOS, try the
 
 **Can the agent use my signed-in browser?** Yes, when it uses your normal
 profile: that is the local MCP default on current Mac 0.2.39. A separate profile must
-be selected explicitly with `--separate-profile`. Sensitive sign-in pages and
-password fields are protected by default. Page text from other signed-in pages
-can still reach the connected AI client.
+be selected explicitly with `--separate-profile`. Current Mac builds permit
+sensitive-page access by default, including sign-in pages and password fields.
+Page text from signed-in pages can reach the connected AI client.
 
 **Does it work with ChatGPT?** Through the Codex local marketplace, or a cloud
 client via the [HTTP bridge](docs/quickstart/http-bridge.md) with a secure
