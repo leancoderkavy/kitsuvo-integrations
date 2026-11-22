@@ -20,8 +20,8 @@ account-wide access boundary, generated client formats and qualification.
 [Client setup and distribution](distribution-clients.md) includes Cursor, VS Code,
 Gemini CLI, Cline, Continue, LM Studio, Devin and workflow recipes for n8n,
 Zapier and Dify. The Claude Desktop bundle is
-`https://kitsuvo.com/downloads/kitsuvo-desktop-0.2.11.mcpb`. The remote plugin
-variant is `https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.14.zip`.
+`https://kitsuvo.com/downloads/kitsuvo-desktop-0.2.12.mcpb`. The remote plugin
+variant is `https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.15.zip`.
 Each requires the user’s own installed browser; neither implies directory approval.
 
 ## Point a chat at an already open window
@@ -61,7 +61,7 @@ a replayable setup guide.
 
 The installer uses the running browser's absolute executable path, preserves
 unrelated settings, and places uniquely named `kitsuvo-backup-*.bak` copies
-beside files it changes. Invalid configuration and conflicting Kitsuvo entries
+beside files it changes, keeping only the three newest for each file. Invalid configuration and conflicting Kitsuvo entries
 are left for manual setup. Codex respects `CODEX_HOME` for its configuration;
 its skills use `~/.agents/skills`. Claude Code respects `CLAUDE_CONFIG_DIR`
 for both `.claude.json` and its `skills` directory. Gemini CLI respects
@@ -391,7 +391,7 @@ directory approval are not established by this test.
 Use the [rendered setup guide](https://kitsuvo.com/integrations#capabilities)
 for current installer versions and platform availability. Mac captures the
 viewport when browser_status reports support; full-page capture is supported on both (bounded tiles on Mac).
-Phone apps are not publicly listed yet.
+The iPhone and iPad app is on the App Store without an MCP server; the Android app is not publicly listed yet.
 
 
 The MCP exposes navigation, tab management, accessibility snapshots, clicks,

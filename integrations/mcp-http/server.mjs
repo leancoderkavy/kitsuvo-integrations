@@ -38,6 +38,10 @@ function cachedCatalogue(backend) {
 // Read once: every MCP session used to read and re-encode the icon synchronously.
 const icons = [{ src: `data:image/png;base64,${readFileSync(new URL('./icon-256.png', import.meta.url)).toString('base64')}`, mimeType: 'image/png', sizes: ['256x256'] }];
 
+// Cut by code points and replace lone surrogates: native's JSON parser rejects a
+// split surrogate pair, which would leave the call unanswered until its deadline.
+const clientLabel = value => Array.from(value.trim().toWellFormed()).slice(0, 120).join('');
+
 export function createAppServer(backend, serialize = (operation, options) => operation(options?.signal), { forwardSessions = false } = {}) {
   const session = randomUUID();
   const server = new Server(
@@ -48,13 +52,18 @@ export function createAppServer(backend, serialize = (operation, options) => ope
   );
   const tools = () => cachedCatalogue(backend);
   // Stdio and shared HTTP bridges reuse one native connection, which only saw
-  // the bridge's own initialize. Name the upstream client on every call.
+  // the bridge's own initialize. Name the upstream client on every call. Only
+  // the trusted connector, which authenticated each remote client, may forward
+  // that client's name; other callers cannot claim another client's name.
   const caller = meta => {
     const info = server.getClientVersion();
     const name = [info?.title, info?.name].find(value => typeof value === 'string' && value.trim());
     const upstream=forwardSessions&&typeof meta?.['kitsuvo/session']==='string'&&/^[A-Za-z0-9:_-]{1,160}$/.test(meta['kitsuvo/session'])
       ?meta['kitsuvo/session']:null;
-    return { ...(name ? { 'kitsuvo/client': name.trim().slice(0, 120) } : {}), 'kitsuvo/session':upstream||session };
+    const forwarded = forwardSessions && typeof meta?.['kitsuvo/client'] === 'string' && meta['kitsuvo/client'].trim()
+      ? clientLabel(meta['kitsuvo/client']) : null;
+    const label = forwarded || (name ? clientLabel(name) : null);
+    return { ...(label ? { 'kitsuvo/client': label } : {}), 'kitsuvo/session':upstream||session };
   };
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const result = await tools();
@@ -207,19 +216,21 @@ export function nativeArguments(help, headless = false) {
 }
 
 // The SDK's default environment drops host variables. Kitsuvo derives the
-// session link from CODEX_THREAD_ID, so pass that through with the profile.
-export function nativeEnvironment(env = process.env) {
-  const passed = ['KITSUVO_PROFILE_DIR', 'CODEX_THREAD_ID'].filter(key => env[key]);
+// session link from CODEX_THREAD_ID, so a single-client stdio bridge passes
+// that through with the profile. Backends shared by or created for other
+// clients omit it, or every client would be labeled as the launching thread.
+export function nativeEnvironment(env = process.env, { thread = true } = {}) {
+  const passed = ['KITSUVO_PROFILE_DIR', ...(thread ? ['CODEX_THREAD_ID'] : [])].filter(key => env[key]);
   return { ...getDefaultEnvironment(), ...Object.fromEntries(passed.map(key => [key, env[key]])), KITSUVO_MCP_SCOPE: 'isolated', KITSUVO_MCP_ISOLATED_ONLY: '1' };
 }
 
-export async function createNativeBackend(config, clientInfo = { name: 'kitsuvo-http-bridge', version: '0.2.7' }) {
+export async function createNativeBackend(config, clientInfo = { name: 'kitsuvo-http-bridge', version: '0.2.7' }, { thread = false } = {}) {
   const { stdout: help } = await promisify(execFile)(config.binary, ['--help'], { timeout: 5000, maxBuffer: 65536, windowsHide: true });
   // Keep the title: Kitsuvo's agent bar prefers it over the package name.
   const title = typeof clientInfo.title === 'string' && clientInfo.title.trim() ? { title: clientInfo.title } : {};
   const backend = new Client({ name: clientInfo.name || 'kitsuvo-http-bridge', version: clientInfo.version || '0', ...title });
   const transport = new StdioClientTransport({ command: config.binary, args: nativeArguments(help, config.headless), stderr: 'inherit',
-    env: nativeEnvironment() });
+    env: nativeEnvironment(process.env, { thread }) });
   try {
     await backend.connect(transport, { timeout: 30_000 });
     if (process.env.KITSUVO_PANEL_STATE_FILE) backend._kitsuvoPanelRecovery = await panelStore(process.env.KITSUVO_PANEL_STATE_FILE, process.env.KITSUVO_PROFILE_DIR);
@@ -247,20 +258,23 @@ export async function checkPort(port) {
 
 async function main() {
   const config = readConfig();
+  const stdio = process.argv.includes('--stdio'), forward = process.env.KITSUVO_MCP_FORWARD_SESSIONS === '1';
   // Reject missing credentials and a busy port before starting a browser/native backend.
-  if (!process.argv.includes('--stdio')) {
+  if (!stdio) {
     bridgeToken(config.token);
     if (config.allowedHostsError) throw new Error(config.allowedHostsError);
     await checkPort(config.port);
   }
-  const backend = await createNativeBackend(config);
+  // Only a stdio bridge serving one client belongs to the launching Codex thread.
+  // HTTP sessions and forwarded connector clients each get their own identity.
+  const backend = await createNativeBackend(config, undefined, { thread: stdio && !forward });
   try {
     // Bundle once before accepting connections, so build errors fail at startup.
     await browserHtml();
     if (process.argv.includes('--embed')) await embedSdk();
-    if (process.argv.includes('--stdio')) {
+    if (stdio) {
       const queue = operationQueue();
-      const server = createAppServer(backend, (operation, options) => queue.run(operation, options), {forwardSessions:process.env.KITSUVO_MCP_FORWARD_SESSIONS==='1'});
+      const server = createAppServer(backend, (operation, options) => queue.run(operation, options), {forwardSessions:forward});
       await server.connect(new StdioServerTransport());
       const stop = () => { void server.close(); void backend.close(); };
       server.onclose = () => { void backend.close(); };

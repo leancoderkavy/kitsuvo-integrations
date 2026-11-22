@@ -10,14 +10,13 @@ import { execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { connectBrowser, browserTransportConfig, checkIsolationSupport, ConnectorError } from './connect.mjs';
+import { connectBrowser, browserTransportConfig, checkIsolationSupport, ConnectorError, reviewDetails } from './connect.mjs';
 import { plusSource, watchPlus } from './plus.mjs';
 
 const label = 'app.kitsuvo.cloud-connector';
 const taskName = 'Kitsuvo Cloud Connector';
 const here = fileURLToPath(import.meta.url);
 const token = () => randomBytes(32).toString('base64url');
-const display = value => JSON.stringify(value).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 export const serviceDirectory = (platform = process.platform, home = homedir(), local = process.env.LOCALAPPDATA) =>
   platform === 'win32' ? path.join(local || path.join(home, 'AppData', 'Local'), 'Kitsuvo', 'cloud-connector') : path.join(home, '.config', 'kitsuvo', 'cloud-connector');
 
@@ -87,7 +86,8 @@ export async function startControl({ connection, directory }) {
       reviews.delete(message.id);
       const challenge = token();
       approvals.set(challenge, { id: message.id, expires: Date.now() + 60000 });
-      pending.resolve({ challenge, clientName: message.clientName, redirectUri: message.redirectUri, scope: message.scope });
+      pending.resolve({ challenge, clientName: message.clientName, redirectUri: message.redirectUri, scope: message.scope,
+        ageSeconds: message.ageSeconds, sameNetwork: message.sameNetwork, remotePage: message.remotePage });
     }
     if (message.type === 'rejected') { reviews.get(message.id)?.reject(new Error('Request expired or already approved.')); reviews.delete(message.id); }
   };
@@ -182,7 +182,7 @@ export async function main(args = process.argv.slice(2)) {
   if (args[0] === 'approve') {
     if (!process.stdin.isTTY) throw new Error('Interactive approval required.');
     const review = await controlRequest(directory, { action: 'review', code: args[1] });
-    console.error(`Client: ${display(review.clientName)}\nRedirect: ${display(review.redirectUri)}\nPermission: isolated browser navigation, tabs, clicks, typing, page JavaScript, snapshots, reports and screenshots.`);
+    console.error(`${reviewDetails(review)}\nPermission: isolated browser navigation, tabs, clicks, typing, page JavaScript, snapshots, reports and screenshots.`);
     const terminal = createInterface({ input: process.stdin, output: process.stderr });
     try { if ((await terminal.question('Type APPROVE to authorize this client: ')) !== 'APPROVE') return; } finally { terminal.close(); }
     await controlRequest(directory, { action: 'approve', challenge: review.challenge }); console.error('Submitted. Refresh the authorization page.'); return;

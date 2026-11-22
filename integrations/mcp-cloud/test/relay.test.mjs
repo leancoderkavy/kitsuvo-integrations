@@ -58,6 +58,57 @@ test('relay delivers browser safety instructions and forwards the actual upstrea
   await different.callTool({ name: 'fixture', arguments: {}, _meta: { 'kitsuvo/session': owner } });
   assert.notEqual(calls[2]._meta['kitsuvo/session'], owner, 'another authenticated client cannot borrow the task owner');
 });
+test('relay cuts the forwarded client label by code points and keeps it well-formed', async t => {
+  const f = await fixture(t), calls = [];
+  const browser = await f.browser('label fixture', false, { async callTool(params) {
+    calls.push(params); return { content: [{ type: 'text', text: 'observed' }] };
+  } });
+  t.after(() => browser.socket.terminate());
+  const registered = await f.client(), auth = await f.authorize(registered, browser);
+  const tokens = await (await f.exchange(registered, auth)).json();
+  const emoji = String.fromCodePoint(0x1F600);
+  for (const [title, expected] of [['x'.repeat(119) + emoji + 'tail', 'x'.repeat(119) + emoji], ['Bot \ud83d name', 'Bot � name']]) {
+    const client = new Client({ name: 'label-fixture', title, version: '1' });
+    t.after(() => client.close());
+    await client.connect(new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+      requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token } },
+    }));
+    await client.callTool({ name: 'fixture', arguments: {} });
+    const label = calls.at(-1)._meta['kitsuvo/client'];
+    assert.equal(label, expected, 'a surrogate pair is never split and a lone surrogate is replaced');
+    assert.ok(label.isWellFormed());
+    await client.close();
+  }
+});
+test('authorized relay preserves closed native schemas and tool refusals', async t => {
+  const f = await fixture(t), calls = [];
+  const schema = { type: 'object', properties: { browser: { type: 'string' }, action: { type: 'string' }, background: { type: 'boolean' } },
+    required: ['action'], additionalProperties: false };
+  const browser = await f.browser('strict native fixture', false, {
+    async listTools() { return { tools: [{ name: 'browser_tabs', inputSchema: schema }] }; },
+    async callTool(params) {
+      calls.push(params);
+      return { isError: true, content: [{ type: 'text', text: 'Unknown argument "backgroud" for browser_tabs.' }] };
+    },
+  });
+  t.after(() => browser.socket.terminate());
+  const registered = await f.client(), auth = await f.authorize(registered, browser);
+  const tokens = await (await f.exchange(registered, auth)).json();
+  const client = new Client({ name: 'strict-relay-client-fixture', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(f.origin + '/mcp'), {
+    requestInit: { headers: { Authorization: 'Bearer ' + tokens.access_token } },
+  }));
+  assert.deepEqual((await client.listTools()).tools[0].inputSchema, schema);
+  const args = { browser: 'task-bound-target', action: 'select', backgroud: true };
+  const result = await client.callTool({ name: 'browser_tabs', arguments: args });
+  assert.deepEqual(calls[0].arguments, args);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /backgroud/);
+  await assert.rejects(client.callTool({ name: 'browser_tabs', arguments: [] }), { code: -32602 });
+  assert.equal(calls.length, 1, 'a malformed arguments envelope never reaches the connector');
+});
+
 async function offline(f, headers) {
   let status;
   // The relay sees a closed connector socket asynchronously; allow a loaded runner up to 5 s rather than 50 polls.
@@ -91,8 +142,8 @@ async function fixture(t, durable = false, { telemetry, trustedProxyHops=0, cloc
     await once(events, 'connected');
     return { ...connection, events };
   }
-  async function client() {
-    const response = await fetch(origin + '/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Fixture client', redirect_uris: ['http://127.0.0.1/callback'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }) });
+  async function client(metadata = {}) {
+    const response = await fetch(origin + '/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ client_name: 'Fixture client', redirect_uris: ['http://127.0.0.1/callback'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], ...metadata }) });
     assert.equal(response.status, 201);
     return response.json();
   }
@@ -104,15 +155,16 @@ async function fixture(t, durable = false, { telemetry, trustedProxyHops=0, cloc
     assert.equal(page.status, 200);
     assert.equal(page.headers.get('cache-control'), 'no-store');
     const id = (await page.text()).match(/approve ([A-Za-z0-9_-]{43})/)[1];
-    const review = once(browser.events, 'review'); browser.review(id);
-    assert.equal((await review)[0].clientName, 'Fixture client');
+    const reviewed = once(browser.events, 'review'); browser.review(id);
+    const [review] = await reviewed;
+    assert.equal(review.clientName, client.client_name);
     const approved = once(browser.events, 'approved'); browser.approve(id); await approved;
     const redirect = await fetch(url, { redirect: 'manual' });
     assert.equal(redirect.status, 302);
     const location = new URL(redirect.headers.get('location'));
-    assert.equal(location.origin, 'http://127.0.0.1');
+    assert.equal(location.origin, new URL(client.redirect_uris[0]).origin);
     assert.equal(location.searchParams.get('state'), 'fixture-state');
-    return { code: location.searchParams.get('code'), verifier, id };
+    return { code: location.searchParams.get('code'), verifier, id, review };
   }
   const exchange = (client, auth, overrides = {}) => post('/token', { grant_type: 'authorization_code', client_id: client.client_id, redirect_uri: client.redirect_uris[0], code: auth.code, code_verifier: auth.verifier, resource: origin + '/mcp', ...overrides });
   return { get relay() { return relay; }, origin, post, browser, client, authorize, exchange, stateFile,
@@ -256,7 +308,11 @@ test('unsafe relay URLs, redirects, hosts, origins and scopes are rejected', { t
     assert.deepEqual(card.authentication.schemes, ['oauth2']);
     assert.ok(card.tools.some(tool => tool.name === 'browser_snapshot'));
     assert.ok(card.tools.some(tool => tool.name === 'browser_run_script' && tool.annotations.readOnlyHint === false));
-    assert.ok(card.tools.every(tool => typeof tool.name === 'string' && tool.inputSchema.type === 'object'));
+    assert.ok(card.tools.every(tool => typeof tool.name === 'string' && tool.inputSchema.type === 'object'
+      && tool.inputSchema.additionalProperties === false));
+    const tabs = card.tools.find(tool => tool.name === 'browser_tabs').inputSchema.properties;
+    assert.equal(tabs.background.type, 'boolean');
+    assert.equal(tabs.timeout_ms.type, 'integer');
     assert.deepEqual(Object.keys(card).sort(), ['authentication','serverInfo','tools']);
   }
   // server-card.json is the single version source for every relay surface.
@@ -1066,10 +1122,12 @@ test('the relay is deployed as exactly one machine because its authorization sta
 });
 
 test('remote terminal HTTP channel requires its own host approval, Origin, token and session ownership', async t => {
-  const f = await fixture(t), browser = await f.browser('terminal host'), client = await f.client(), other = await f.client();
+  const f = await fixture(t), browser = await f.browser('terminal host'), page = { redirect_uris: [f.origin + '/remote'] };
+  const client = await f.client(page), other = await f.client(page), assistant = await f.client({ client_name: 'Kitsuvo remote control' });
   t.after(() => browser.socket.close());
   const access = await (await f.exchange(client, await f.authorize(client, browser))).json();
   const otherAccess = await (await f.exchange(other, await f.authorize(other, browser))).json();
+  const assistantAccess = await (await f.exchange(assistant, await f.authorize(assistant, browser))).json();
   const terminal = (body, token = access.access_token, origin = f.origin) => fetch(f.origin + '/remote/terminal', {
     method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) }, body: JSON.stringify(body) });
   assert.equal((await terminal({ action: 'request' }, '')).status, 401);
@@ -1091,9 +1149,19 @@ test('remote terminal HTTP channel requires its own host approval, Origin, token
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.equal(info.name, '<b>My computer</b>'); assert.equal(info.terminal, true);
+  assert.match(info.device, /^Kitsuvo remote control · [0-9a-f]{6}$/);
+  // Any other approved client, even one named like the page, is never offered a
+  // terminal, and its forged Origin header does not make it the page.
+  const assistantInfo = await (await fetch(f.origin + '/remote/computer', { headers: { Authorization: `Bearer ${assistantAccess.access_token}` } })).json();
+  assert.equal(assistantInfo.terminal, false); assert.equal(assistantInfo.device, undefined);
+  const forged = await terminal({ action: 'request' }, assistantAccess.access_token);
+  assert.equal(forged.status, 403); assert.match((await forged.json()).error, /only from the Kitsuvo remote control page/);
+  assert.equal(calls.length, 0, 'a non-page client never reaches the host');
   const requested = await terminal({ action: 'request' }); assert.equal(requested.status, 200);
   const pending = await requested.json(); assert.equal(pending.state, 'pending');
-  assert.equal(calls[0].client, 'Fixture client');
+  assert.equal(calls[0].client, info.device, 'the host sees the relay-derived label the page shows, never a client-chosen name');
+  const otherInfo = await (await fetch(f.origin + '/remote/computer', { headers: { Authorization: `Bearer ${otherAccess.access_token}` } })).json();
+  assert.notEqual(otherInfo.device, info.device, 'each linked page has its own fingerprint');
   assert.equal((await terminal({ action: 'poll', session: pending.session }, otherAccess.access_token)).status, 404);
   assert.equal((await terminal({ action: 'input', session: pending.session, data: 'é'.repeat(4097) })).status, 400);
   approved = true;
@@ -1111,3 +1179,153 @@ test('remote terminal HTTP channel requires its own host approval, Origin, token
     assert.equal(config.env.KITSUVO_MCP_SCOPE,'isolated');
   }
  });
+
+test('link review carries relay-observed provenance and the authorize page warns against forwarded codes', { timeout: 10000 }, async t => {
+  const clock = fakeClock(), f = await fixture(t, false, { clock, trustedProxyHops: 1 }), browser = await f.browser('provenance');
+  t.after(() => browser.socket.close());
+  const assistant = await f.client({ client_name: 'Claude' }), page = await f.client({ client_name: 'Kitsuvo remote control', redirect_uris: [f.origin + '/remote'] });
+  const local = await f.authorize(assistant, browser);
+  assert.equal(local.review.sameNetwork, true, 'opened from the connector\'s network');
+  assert.equal(local.review.remotePage, false);
+  assert.ok(Number.isInteger(local.review.ageSeconds) && local.review.ageSeconds >= 0 && local.review.ageSeconds < 5);
+  assert.equal((await f.authorize(page, browser)).review.remotePage, true, 'only a client whose sole redirect is the relay page');
+  // A sign-in page opened elsewhere (a phisher's computer), reviewed minutes later.
+  const params = new URLSearchParams({ client_id: assistant.client_id, response_type: 'code', redirect_uri: assistant.redirect_uris[0], code_challenge: createHash('sha256').update(randomBytes(32).toString('base64url')).digest('base64url'), code_challenge_method: 'S256', scope: 'browser', resource: f.origin + '/mcp' });
+  const text = await (await fetch(f.origin + '/authorize?' + params, { headers: { 'X-Forwarded-For': '203.0.113.9' } })).text();
+  assert.match(text, /Client \(name chosen by the app\): "Claude"/);
+  assert.match(text, /Only continue if you opened this sign-in page yourself in the last few minutes\. Never paste a code someone sent you/);
+  clock.advance(240000);
+  const reviewed = once(browser.events, 'review'); browser.review(text.match(/approve ([A-Za-z0-9_-]{43})/)[1]);
+  const [remote] = await reviewed;
+  assert.equal(remote.sameNetwork, false, 'another network is reported');
+  assert.ok(remote.ageSeconds >= 240 && remote.ageSeconds < 245, 'age comes from the relay clock');
+  // A dual-stack home can open the page over IPv6 while the connector uses IPv4:
+  // different address families prove nothing, so the network is unknown.
+  params.set('state', 'dual-stack');
+  const v6 = await (await fetch(f.origin + '/authorize?' + params, { headers: { 'X-Forwarded-For': '2001:db8:1:2::9' } })).text();
+  const dual = once(browser.events, 'review'); browser.review(v6.match(/approve ([A-Za-z0-9_-]{43})/)[1]);
+  assert.equal((await dual)[0].sameNetwork, null, 'an IPv4/IPv6 mismatch is not reported as another network');
+});
+
+test('remote control page grants last 12 hours from approval and rotation never extends them', { timeout: 20000 }, async t => {
+  const clock = fakeClock(), f = await fixture(t, false, { clock, trustedProxyHops: 1 }), browser = await f.browser('remote page');
+  t.after(() => browser.socket.close());
+  const page = await f.client({ client_name: 'Kitsuvo remote control', redirect_uris: [f.origin + '/remote'] }), assistant = await f.client();
+  let token = await (await f.exchange(page, await f.authorize(page, browser))).json();
+  let other = await (await f.exchange(assistant, await f.authorize(assistant, browser))).json();
+  assert.equal(token.expires_in, 600);
+  for (const hours of [4, 4, 3.9]) {
+    clock.advance(hours * 3600000);
+    const response = await refreshFrom(f, page, token); assert.equal(response.status, 200, `rotation inside the window after ${hours} more hours`);
+    token = await response.json();
+    other = await (await refreshFrom(f, assistant, other)).json();
+  }
+  clock.advance(0.05 * 3600000); // 11.95 h: the access token is capped at the family deadline.
+  const last = await refreshFrom(f, page, token); assert.equal(last.status, 200);
+  token = await last.json();
+  assert.ok(token.expires_in <= 180 && token.expires_in > 0, 'access never outlives the 12-hour deadline');
+  clock.advance(181000);
+  assert.equal((await fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + token.access_token } })).status, 401);
+  assert.equal((await refreshFrom(f, page, token)).status, 400, 'the page link ends 12 hours after approval');
+  assert.equal((await refreshFrom(f, assistant, other)).status, 200, 'other clients keep their normal lifetime');
+});
+
+test('the per-client grant cap counts only one browser, so other users cannot evict a public client\'s grant', { timeout: 30000 }, async t => {
+  const f = await fixture(t), victim = await f.browser('victim'), attacker = await f.browser('attacker');
+  t.after(() => { victim.socket.close(); attacker.socket.close(); });
+  const userinfo = token => fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + token } }).then(response => response.status);
+  const shared = await f.client();
+  const own = await (await f.exchange(shared, await f.authorize(shared, victim))).json();
+  const flood = [];
+  for (let i = 0; i < limits.grantsPerClient + 1; i++) flood.push(await (await f.exchange(shared, await f.authorize(shared, attacker))).json());
+  assert.equal(await userinfo(own.access_token), 200, 'grants of the same client on another browser never evict the victim\'s');
+  assert.deepEqual(await Promise.all(flood.map(grant => userinfo(grant.access_token))), [401, 200, 200, 200, 200], 'the cap still applies within one browser');
+});
+
+test('reusing a refresh token rotated three generations ago revokes the family; legacy unprefixed tokens still refresh', { timeout: 20000 }, async t => {
+  const f = await fixture(t, true), key = randomBytes(32).toString('base64url');
+  let browser = await f.browser('generations', false, {}, key);
+  const client = await f.client();
+  const refresh = token => f.post('/token', { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: token, resource: f.origin + '/mcp' });
+  const userinfo = token => fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + token } }).then(response => response.status);
+  const first = await (await f.exchange(client, await f.authorize(client, browser))).json();
+  assert.match(first.refresh_token, /^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/, 'refresh tokens name their grant family');
+  let current = first;
+  for (let i = 0; i < 3; i++) current = await (await refresh(current.refresh_token)).json();
+  assert.equal(await userinfo(current.access_token), 200);
+  const reuse = await refresh(first.refresh_token);
+  assert.equal(reuse.status, 400); assert.match((await reuse.json()).error_description, /reuse detected/);
+  assert.equal(await userinfo(current.access_token), 401, 'the thief\'s newest generation is revoked too');
+  assert.equal((await refresh(current.refresh_token)).status, 400);
+  // A refresh token issued before family prefixes (an unprefixed secret) keeps working.
+  const grant = await (await f.exchange(client, await f.authorize(client, browser))).json();
+  const closed = once(browser.socket, 'close'); browser.socket.close(); await closed;
+  await f.relay.close();
+  const state = JSON.parse(await readFile(f.stateFile, 'utf8')), legacy = randomBytes(32).toString('base64url');
+  const live = state.tokens.find(([hash]) => hash === createHash('sha256').update(grant.refresh_token).digest('hex'))[1];
+  state.tokens = state.tokens.filter(([, item]) => item.grantId !== live.grantId);
+  state.tokens.push([createHash('sha256').update(legacy).digest('hex'), live]);
+  await writeFile(f.stateFile, JSON.stringify(state));
+  // A fresh relay loads the edited store (f.restart would first flush the closed one over it).
+  const relay = createRelay({ origin: f.origin, stateFile: f.stateFile }); t.after(() => relay.close());
+  await new Promise(resolve => relay.http.listen(new URL(f.origin).port, '127.0.0.1', resolve));
+  browser = await f.browser('generations', false, {}, key); t.after(() => browser.socket.close());
+  const upgraded = await refresh(legacy); assert.equal(upgraded.status, 200, 'a legacy refresh token is still accepted');
+  const next = await upgraded.json();
+  assert.match(next.refresh_token, /^[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}$/);
+  const after = await (await refresh(next.refresh_token)).json();
+  assert.equal((await refresh(legacy)).status, 400, 'reusing the legacy token is still detected after later rotations');
+  assert.equal(await userinfo(after.access_token), 401);
+});
+
+test('revoking a rotated-away refresh token ends its family\'s newest generation, but only for its own client', { timeout: 20000 }, async t => {
+  const f = await fixture(t), browser = await f.browser('revoke rotated');
+  t.after(() => browser.socket.close());
+  const client = await f.client(), other = await f.client();
+  const refresh = token => f.post('/token', { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: token, resource: f.origin + '/mcp' });
+  const userinfo = token => fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + token } }).then(response => response.status);
+  for (const rotations of [1, 3]) {
+    const first = await (await f.exchange(client, await f.authorize(client, browser))).json();
+    let current = first;
+    for (let i = 0; i < rotations; i++) current = await (await refresh(current.refresh_token)).json();
+    assert.equal(await userinfo(current.access_token), 200);
+    // Another client presenting the token revokes nothing.
+    assert.equal((await f.post('/revoke', { client_id: other.client_id, token: first.refresh_token })).status, 200);
+    assert.equal(await userinfo(current.access_token), 200, 'another client cannot end this family');
+    assert.equal((await f.post('/revoke', { client_id: client.client_id, token: first.refresh_token })).status, 200);
+    assert.equal(await userinfo(current.access_token), 401, `revoking the token from ${rotations} rotation(s) ago ends the newest generation`);
+    assert.equal((await refresh(current.refresh_token)).status, 400);
+  }
+});
+
+test('a failed durable write undoes code and refresh consumption, so the client\'s retry succeeds instead of looking like reuse', { timeout: 30000 }, async t => {
+  const f = await fixture(t, true), key = randomBytes(32).toString('base64url');
+  const browser = await f.browser('storage blip', false, {}, key); t.after(() => browser.socket.close());
+  const client = await f.client(), directory = path.dirname(f.stateFile);
+  const original = Date.now; t.after(() => { Date.now = original; });
+  let skew = 0; Date.now = () => original() + skew;
+  const block = async () => { await rm(directory, { recursive: true, force: true }); await writeFile(directory, 'blocked'); };
+  // The store retries a failed write at most every five seconds.
+  const recover = async () => { await rm(directory); await mkdir(directory); skew += 6000; };
+  const retry = async send => {
+    for (let n = 0; n < 50; n++) {
+      const response = await send(), body = await response.text();
+      assert.doesNotMatch(body, /reuse detected/, 'a retry after a failed write is never treated as theft');
+      if (response.status === 200) return JSON.parse(body);
+      assert.equal(response.status, 500); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    throw new Error('the retry never succeeded');
+  };
+  const auth = await f.authorize(client, browser);
+  await block();
+  assert.equal((await f.exchange(client, auth)).status, 500, 'tokens that could not be saved are not issued');
+  await recover();
+  const tokens = await retry(() => f.exchange(client, auth));
+  const refresh = () => f.post('/token', { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: tokens.refresh_token, resource: f.origin + '/mcp' });
+  await block();
+  assert.equal((await refresh()).status, 500);
+  await recover();
+  const rotated = await retry(refresh);
+  assert.equal((await fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + rotated.access_token } })).status, 200);
+  assert.equal((await refresh()).status, 400, 'the refresh token is spent once the rotation is saved');
+});

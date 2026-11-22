@@ -37,7 +37,11 @@ try {
       args: values.app ? [fileURLToPath(new URL('./server.mjs', import.meta.url)), '--stdio'] : ['mcp', '--separate-profile', '--headless'],
       env: { ...getDefaultEnvironment(), KITSUVO_PROFILE_DIR: profile, KITSUVO_BINARY: values.binary, KITSUVO_HEADLESS: '1' }, stderr: 'ignore' }));
     check(`${name}: critical instructions`, client.getInstructions().slice(0, 512).includes('uncertain mutations'));
-    check(`${name}: tools discovered`, (await client.listTools()).tools.some(tool => tool.name === 'browser_find'));
+    const { tools } = await client.listTools();
+    check(`${name}: tools discovered`, tools.some(tool => tool.name === 'browser_find'));
+    const tabs = tools.find(tool => tool.name === 'browser_tabs')?.inputSchema;
+    check(`${name}: tab arguments are explicit`, tabs?.additionalProperties === false
+      && tabs.properties.background.type === 'boolean' && tabs.properties.timeout_ms.type === 'integer');
   }
   const targets = [];
   for (const [index, client] of clients.entries()) {
@@ -59,7 +63,14 @@ try {
     await adapter.call('kitsuvo_report'); check(`task-${index}: detection report`, true);
     await assert.rejects(adapter.call('browser_snapshot', { browser: targets[1 - index] }), /substitute/);
     check(`task-${index}: adapter cannot retarget`, true);
-    status ??= json(await call(client, 'browser_status', { browser }));
+    const before = json(await call(client, 'browser_status', { browser }));
+    status ??= before;
+    const otherTab = Number(targets[1 - index].split(':')[1]);
+    const invalid = await client.callTool({ name: 'browser_tabs',
+      arguments: { browser, action: 'select', tab: otherTab, backgroud: true } });
+    const after = json(await call(client, 'browser_status', { browser }));
+    check(`task-${index}: misspelled selection refused before foreground changes`, invalid.isError === true
+      && invalid.content[0].text.includes('backgroud') && after.active_tab === before.active_tab);
     // Sensitive access is enabled by default since e979b196d. Keep this check
     // on an owned loopback form instead of navigating to an external account.
     check(`task-${index}: sensitive access reported`, status.allow_sensitive === true);

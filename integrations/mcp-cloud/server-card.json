@@ -93,7 +93,8 @@
             ]
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -147,7 +148,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -199,11 +201,16 @@
           "url": {
             "description": "http(s) address; a bare host gets https.",
             "type": "string"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
         "required": [
           "url"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -311,9 +318,18 @@
           "tab": {
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
+          },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -421,9 +437,18 @@
           "tab": {
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
+          },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -531,9 +556,18 @@
           "tab": {
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
+          },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -645,7 +679,8 @@
             "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -722,7 +757,12 @@
             "description": "How long to wait for the page to settle, in milliseconds (default 30000).",
             "type": "integer"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -740,7 +780,8 @@
         },
         "required": [
           "ref"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -892,7 +933,12 @@
             "description": "How long to wait for the page to settle, in milliseconds (default 30000).",
             "type": "integer"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -911,7 +957,8 @@
         "required": [
           "ref",
           "text"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1047,7 +1094,12 @@
             "description": "How long to wait for the page to settle, in milliseconds (default 30000).",
             "type": "integer"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -1065,7 +1117,8 @@
         },
         "required": [
           "key"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1202,13 +1255,22 @@
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
           },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
           "values": {
             "items": {
               "type": "string"
             },
             "type": "array"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -1227,7 +1289,8 @@
         "required": [
           "ref",
           "values"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1358,7 +1421,12 @@
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -1376,7 +1444,8 @@
         },
         "required": [
           "ref"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1466,6 +1535,19 @@
             "description": "Exact browser target copied from Kitsuvo or returned by browser_attach/browser_windows. Include on EVERY call in a targeted conversation, including status, tabs, controller and cleanup. Keeps window and chat selections isolated even when clients share an MCP connection.",
             "type": "string"
           },
+          "max_chars": {
+            "description": "Size limit for the returned snapshot.",
+            "type": "integer"
+          },
+          "output": {
+            "default": "full",
+            "enum": [
+              "full",
+              "changed",
+              "viewport"
+            ],
+            "type": "string"
+          },
           "ref": {
             "description": "Element ref from the latest snapshot, such as \"e12\".",
             "type": "string"
@@ -1487,9 +1569,14 @@
           "timeout_ms": {
             "description": "How long to wait for the page to settle, in milliseconds (default 30000).",
             "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1551,6 +1638,10 @@
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
           },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
           "url": {
             "description": "For new: the address to open.",
             "type": "string"
@@ -1558,7 +1649,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1610,7 +1702,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1661,7 +1754,8 @@
         },
         "required": [
           "expression"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1696,7 +1790,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1766,7 +1861,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1797,7 +1893,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -1858,7 +1955,8 @@
         },
         "required": [
           "script"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -1933,6 +2031,10 @@
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
           },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
           "to": {
             "enum": [
               "top",
@@ -1940,7 +2042,12 @@
             ],
             "type": "string"
           },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -1956,7 +2063,8 @@
             "type": "object"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "name": "browser_scroll",
       "title": "Scroll page or container",
@@ -2087,7 +2195,16 @@
             "description": "Element ref from the latest snapshot, such as \"e12\".",
             "type": "string"
           },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -2106,7 +2223,8 @@
         "required": [
           "source_ref",
           "target_ref"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_drag_and_drop",
       "title": "Drag an HTML element",
@@ -2265,7 +2383,16 @@
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
           },
+          "timeout_ms": {
+            "description": "Milliseconds to wait for loading or an observation.",
+            "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
+          },
           "wait_until": {
+            "additionalProperties": false,
             "description": "Wait for all supplied page predicates after the action; takes precedence over auto navigation hints.",
             "properties": {
               "ref": {
@@ -2283,7 +2410,8 @@
         },
         "required": [
           "files"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_upload_file",
       "title": "Set files on an upload input",
@@ -2432,7 +2560,8 @@
         "required": [
           "action",
           "origin"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_bookmarks",
       "title": "Manage scoped bookmarks",
@@ -2508,7 +2637,8 @@
         "required": [
           "action",
           "origin"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_history",
       "title": "Read or delete scoped history",
@@ -2584,7 +2714,8 @@
         "required": [
           "action",
           "origin"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_downloads",
       "title": "Inspect scoped download records",
@@ -2692,13 +2823,35 @@
                 "x-mcp-access": "review"
               },
               "autofill_extensions": {
-                "description": "Enable password-manager extensions in the personal Windows profile after restarting. Isolated agent and private profiles do not load extensions. macOS uses system AutoFill instead.",
+                "description": "Enable password-manager extensions in the personal profile after restarting (Windows WebView2, macOS 15.4+ WebKit). Isolated agent, private and automation profiles never load extensions.",
                 "type": "boolean",
                 "x-application": "after_restart",
                 "x-mcp-access": "review",
                 "x-platforms": [
-                  "windows"
+                  "windows",
+                  "macos"
                 ]
+              },
+              "autofill_extensions_off": {
+                "description": "Password-manager extension folders the user turned off. They are not loaded; on Windows the installed copy is disabled without being uninstalled. Changed from Settings \u2192 Privacy \u2192 Password managers.",
+                "items": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "type": "array",
+                "uniqueItems": true,
+                "x-mcp-access": "review",
+                "x-platforms": [
+                  "windows",
+                  "macos"
+                ]
+              },
+              "login_save_offers": {
+                "description": "Offer to save a password in Kitsuvo's local vault after a sign-in. On by default; turn off when another password manager saves passwords. Saved passwords and manual fill are unaffected.",
+                "type": "boolean",
+                "x-mcp-access": "review"
               },
               "block_ai": {
                 "description": "Hide pages and search results whose verdict is \"Likely AI-built\".",
@@ -2784,6 +2937,11 @@
               },
               "community_lists": {
                 "description": "Opt in to locally supplied uBlacklist community rules. Off by default; this first slice does not fetch or persist list contents.",
+                "type": "boolean",
+                "x-mcp-access": "review"
+              },
+              "shared_host_verdicts": {
+                "description": "Opt in to a curated local host-verdict pack so custom-domain AI-built sites can filter in SERP before open. Off by default; never probes result destinations or refreshes in the background.",
                 "type": "boolean",
                 "x-mcp-access": "review"
               },
@@ -3032,6 +3190,39 @@
                 "type": "boolean",
                 "x-mcp-access": "direct"
               },
+              "search_reasons_off": {
+                "description": "Reasons search filtering no longer hides for, across every search: builder_host (AI site builder addresses), ai_service (known AI services), visited (sites that looked AI-built when opened), correction (sites the user marked AI-built), block_list (the Plus block list). Empty by default; hidden results always name their reason.",
+                "items": {
+                  "enum": [
+                    "builder_host",
+                    "ai_service",
+                    "visited",
+                    "correction",
+                    "block_list"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "type": "array",
+                "uniqueItems": true,
+                "x-mcp-access": "direct"
+              },
+              "search_sponsored": {
+                "description": "Sponsored search results are judged and hidden like organic results. On by default; off leaves every ad row untouched.",
+                "type": "boolean",
+                "x-mcp-access": "direct"
+              },
+              "search_display": {
+                "description": "How a hidden search result looks on the results page: collapse (a short line in its place, the default), dim (the result stays, greyed out, under its line), label (nothing is hidden; the line labels the result) or remove (no line; the status line keeps the count). The page's Filters panel can choose another look for one search.",
+                "enum": [
+                  "collapse",
+                  "dim",
+                  "label",
+                  "remove"
+                ],
+                "type": "string",
+                "x-mcp-access": "direct"
+              },
               "sidebar_dock": {
                 "description": "Where the sidebar sits: docked on either side, or in its own window.",
                 "enum": [
@@ -3139,7 +3330,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "name": "browser_preferences",
       "title": "Read or change browser preferences",
@@ -3183,7 +3375,8 @@
             "type": "string"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -3242,7 +3435,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3330,7 +3524,8 @@
           "provider",
           "title",
           "session_id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3361,7 +3556,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -3409,7 +3605,8 @@
         },
         "required": [
           "browser"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3440,7 +3637,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -3491,7 +3689,8 @@
             "type": "integer"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3571,7 +3770,8 @@
         },
         "required": [
           "steps"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3597,6 +3797,10 @@
             "description": "Exact browser target copied from Kitsuvo or returned by browser_attach/browser_windows. Include on EVERY call in a targeted conversation, including status, tabs, controller and cleanup. Keeps window and chat selections isolated even when clients share an MCP connection.",
             "type": "string"
           },
+          "full_page": {
+            "description": "Capture the full page instead of just its visible viewport.",
+            "type": "boolean"
+          },
           "max_bytes": {
             "default": 2097152,
             "maximum": 8388608,
@@ -3604,6 +3808,7 @@
             "type": "integer"
           },
           "max_chars": {
+            "description": "Size limit for the returned snapshot.",
             "type": "integer"
           },
           "max_height": {
@@ -3618,12 +3823,26 @@
             "minimum": 256,
             "type": "integer"
           },
+          "output": {
+            "default": "full",
+            "enum": [
+              "full",
+              "changed",
+              "viewport"
+            ],
+            "type": "string"
+          },
           "tab": {
             "description": "Tab number from browser_tabs. Defaults to this MCP session's selected tab. An explicit tab updates that selection. A closed selection produces an error; select or open a tab to recover.",
             "type": "integer"
+          },
+          "viewport_only": {
+            "description": "Legacy viewport-only snapshot option. Prefer output:viewport.",
+            "type": "boolean"
           }
         },
-        "required": []
+        "required": [],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -3735,7 +3954,8 @@
         },
         "required": [
           "op"
-        ]
+        ],
+        "additionalProperties": false
       },
       "outputSchema": {
         "type": "object",
@@ -3868,7 +4088,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,
@@ -3921,7 +4142,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -3981,7 +4203,8 @@
         },
         "required": [
           "fields"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -4030,7 +4253,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -4096,7 +4320,8 @@
         },
         "required": [
           "action"
-        ]
+        ],
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": false,

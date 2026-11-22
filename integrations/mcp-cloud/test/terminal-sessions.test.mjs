@@ -103,3 +103,24 @@ test('an admitted poll survives token rotation in the same grant without exposin
   const response = await revoked;
   assert.equal(response.status, 502); assert.ok(!JSON.stringify(response).includes('private-output'));
 });
+
+test('a stale call from an ended session never stops the terminal another device opened since', async t => {
+  const f = fixture(t), first = (await f.send({ action: 'request' })).body.session;
+  let release, state = 'running';
+  f.browser.terminalCall = (params, authorize) => {
+    // The owner's queued input is admitted now and dispatched later, as by the relay's per-computer queue.
+    if (params.action === 'input') return new Promise((resolve, reject) => { release = () => { try { authorize(); resolve({ session: params.session, state: 'running' }); } catch (error) { reject(error); } }; });
+    authorize(); f.calls.push(params);
+    return Promise.resolve({ session: params.session, state: params.action === 'stop' ? 'closed' : state, data: '' });
+  };
+  const stale = f.send({ action: 'input', session: first, data: 'ls\r' });
+  state = 'closed';
+  assert.equal((await f.send({ action: 'poll', session: first })).body.state, 'closed', 'the owner\'s shell exited');
+  f.advance(30001); state = 'pending';
+  const second = await f.send({ action: 'request' }, { grantId: 'other', client: 'second device' });
+  assert.equal(second.status, 200);
+  release();
+  assert.equal((await stale).status, 502, 'the stale call itself still fails');
+  assert.ok(!f.calls.some(call => call.action === 'stop' && call.session === second.body.session), 'no stop is sent for the new session');
+  assert.equal((await f.send({ action: 'poll', session: second.body.session }, { grantId: 'other' })).status, 200, 'the other device keeps its terminal');
+});

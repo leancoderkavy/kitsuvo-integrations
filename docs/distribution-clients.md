@@ -47,7 +47,7 @@ For Gemini CLI, use the manual `gemini-cli.json` configuration above with the in
 
 ### Claude Desktop extension
 
-Download `https://kitsuvo.com/downloads/kitsuvo-desktop-0.2.11.mcpb`.
+Download `https://kitsuvo.com/downloads/kitsuvo-desktop-0.2.12.mcpb`.
 In Claude Desktop choose Settings → Extensions → Advanced settings → Install
 Extension. Configure the Kitsuvo executable. The bundle uses the client's Node
 runtime, has no external npm dependencies and does not install the browser.
@@ -59,7 +59,7 @@ on Mac this needs macOS 14 or later. Revoke it by disabling/removing the extensi
 ## Remote clients and cloud plugin
 
 Endpoint: `https://kitsuvo-mcp-relay.fly.dev/mcp`. OAuth is required. Download
-`https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.14.zip` for the remote
+`https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.15.zip` for the remote
 plugin. A package is installation metadata, not a registered publisher app ID.
 Do not fabricate `.app.json` registered IDs; attach the actual portal-generated
 mapping if the target host requires it.

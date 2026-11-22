@@ -30,11 +30,20 @@ the App-mode panel.
 To watch and drive the browser yourself from a phone or another computer, open
 `<relay origin>/remote` there, choose Link this device and approve it in Kitsuvo
 like any assistant. The page is served by the relay itself, keeps its tokens in
-the tab's session storage and reaches only the isolated agent profile.
+the tab's session storage and reaches only the isolated agent profile. Closing
+the tab does not unlink it: browsers can restore session storage with a reopened
+tab, so choose **Unlink this device** when you finish (or Disconnect all
+assistants in Kitsuvo). A page link lasts at most 12 hours from approval;
+refreshing never extends it.
 
 Updated app/relay source also adds a **Terminal** choice on that page. Each new
 terminal needs separate approval and a starting folder chosen on the host;
-browser linking alone grants no shell. It uses the desktop app's native PTY,
+browser linking alone grants no shell. Only clients registered with the relay's
+`/remote` page as their only redirect can request one (the page, or anything that
+copies its registration and is approved); other approved clients get 403. The host
+sees the request as "Kitsuvo remote control · <fingerprint>", a relay-derived label
+the page also shows, never a name the client chose; only a matching fingerprint on
+both sides tells your own page apart from a copy. It uses the desktop app's native PTY,
 not this Node connector, and stops on disconnect, revoke or lease expiry.
 See [remote connections](../../docs/remote-connections.md) for setup, permissions,
 platform support and validation limits. Deployment is separate from source.
@@ -58,6 +67,13 @@ type `CONNECT` to opt in. Configure your MCP client with the HTTPS `/mcp` URL
 and OAuth. The authorization page provides a one-time request code. Type
 `approve <code>` in the connector terminal, inspect the client name and redirect
 URI, then type `APPROVE`. Refresh the authorization page to finish linking.
+The client name and redirect are chosen by the app that registered, so they prove
+nothing: whoever opened the sign-in page receives the access. The review also shows
+when the page was opened, whether it appears to come from the connector's network
+(an address comparison: an IPv4/IPv6 mismatch is shown as unknown, and a VPN or
+mobile data can differ), and whether the client is a remote control page, which can
+also ask for a terminal. Approve only a sign-in you started yourself in the last few
+minutes, never a code someone sent you.
 Approval authorizes navigation, tab management, clicking, typing, page JavaScript
 and reading snapshots, reports and supported screenshots in this isolated agent profile.
 The connector starts `kitsuvo mcp --separate-profile`, so the relay never reaches
@@ -141,11 +157,15 @@ or relay restarts. While it is offline, browser calls return temporary unavailab
 (503), without invalidating authorization. Access tokens last ten minutes; rotated
 refresh tokens last one day for temporary connectors and 90 days for installed
 background connectors. Refresh extends the latter expiry, with old tokens invalidated.
-Presenting a spent authorization code or an already-rotated refresh token is
-treated as theft: every token from that grant is revoked and the client must
-re-authorize. Each browser keeps at most 8 grants and each client at most 4;
-issuing another revokes that browser's or client's least recently refreshed
-grant. When the store is full, grants of offline connectors are evicted first.
+The `/remote` page's grants are the exception: 12 hours from approval, never extended.
+Presenting a spent authorization code or any already-rotated refresh token, however
+many rotations ago, is treated as theft: every token from that grant is revoked and
+the client must re-authorize. Revoking (`/revoke`) any generation of a refresh token
+likewise ends its whole grant, including newer tokens rotated from it. If the relay cannot save a new token, the exchange is
+undone, so retrying with the same code or refresh token works once storage recovers.
+Each browser keeps at most 8 grants and each client at most 4 per browser;
+issuing another revokes that browser's, or that client's on that browser, least
+recently refreshed grant. When the store is full, grants of offline connectors are evicted first.
 The browser window may remain open after stopping the connector.
 
 ## Automatic startup on macOS and Windows
@@ -270,7 +290,7 @@ separate reserved pool and do not count against the free one.
 | Grants (approved clients) per browser | 8 | 16 |
 | MCP sessions per browser | 16 | 32 |
 
-Grants per client (4), the per-network session cap (64), the global session
+Grants per client on one browser (4), the per-network session cap (64), the global session
 and token tables, rate limits and message sizes are the same for everyone. A
 Plus connector tries the reserved pool first and can still use free room, so a
 full free pool never turns it away. One subscription can hold at most 10

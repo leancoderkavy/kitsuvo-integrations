@@ -11,6 +11,29 @@ host. The connected-computer label identifies its OS; the native app does not
 share the OS hostname. One page controls one paired computer. Unlink before
 pairing with another computer.
 
+Closing the remote page's tab does not unlink it. Browsers can restore its
+session storage with a reopened tab or session, so choose **Unlink this device**
+when you finish, or **Disconnect all assistants** on the host. The page reports
+the unlink only once the relay confirms it. A page link lasts at most 12 hours
+from approval; refreshing never extends it.
+
+**Disconnect all assistants** cuts access on the host at once: it stops the
+connector and deletes its key, so no linked assistant can reach the computer
+again. It then asks the relay to delete those links. If the relay cannot be
+reached, or Local only is on, a notice says the relay's copy stays until it
+expires: the relay ends a connector identity 90 days after it last connected.
+
+The host's link review shows the name and return address the app registered.
+They are not verified: anyone can register a client that looks like a real
+assistant. Approve only a sign-in page you opened yourself in the last few
+minutes, never a code someone sent you. The relay adds the request's age,
+whether it appears to come from the host's network (an IPv4 address or IPv6
+/56 comparison; an IPv4/IPv6 mismatch counts as unknown), and whether the
+client is a remote control page. The terminal connectors (`connect.mjs` and
+`service.mjs approve`) show these and flag a request that appears to come from
+another network. The desktop review shows the same different-network warning;
+it does not show the request's age or the remote-page label.
+
 If authorization expires or is revoked and refresh is rejected, the remote page
 clears its tokens, old screenshot, controls and target address and returns to
 **Link this device**. Approve a fresh link on the host to continue. A temporary
@@ -40,8 +63,15 @@ a deliberately detached program.
 
 ## Access and data boundaries
 
-- `/remote/terminal` is an authenticated, same-origin HTTP channel, not an MCP
-  method or tool. Existing MCP/IDE clients gain no shell tool. Each terminal ID
+- `/remote/terminal` is an authenticated HTTP channel, not an MCP method or
+  tool. Only grants of clients registered with the relay's `/remote` page as
+  their only redirect may use it: the page itself, or anything that copies its
+  registration and is approved. Other MCP/IDE clients get 403 and are never
+  offered a terminal. The Origin check only stops cross-site browser requests;
+  it does not identify the client. The host is shown a relay-derived
+  "Kitsuvo remote control · <fingerprint>" label, which the page also shows,
+  never the client's self-chosen name. Only the matching fingerprint on both
+  sides tells your own page apart from a copy. Each terminal ID
   belongs to one computer and one OAuth grant; another device cannot poll,
   type into, resize or stop it. Token rotation preserves the same grant.
 - One remote PTY per host; at most one new request per 30 seconds. Input is

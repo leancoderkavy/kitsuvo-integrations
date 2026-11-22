@@ -89,3 +89,30 @@ test('macOS 13 and earlier refuse cloud access with an actionable message, not a
   assert.equal(error.killed, false, diagnostic);
   assert.match(stderr, process.platform === 'darwin' && Number.parseInt((await import('node:os')).release(), 10) < 23 ? /macOS 14/ : /Set KITSUVO_CLOUD_ORIGIN/);
 });
+
+test('connector and service reviews label client details as claimed and show relay provenance', async () => {
+  const { reviewDetails } = await import('../connect.mjs');
+  const directory = await mkdtemp(path.join(tmpdir(), 'kitsuvo-service-test-'));
+  let control; const code = 'y'.repeat(43);
+  const connection = { review(id) { queueMicrotask(() => control.receive({ type: 'review', id, clientName: 'Claude', redirectUri: 'https://claude.ai/api/mcp/auth_callback', scope: ['browser'], ageSeconds: 412, sameNetwork: false, remotePage: false })); }, approve() {} };
+  try {
+    control = await startControl({ connection, directory });
+    control.receive({ type: 'connected' });
+    const review = await controlRequest(directory, { action: 'review', code });
+    assert.deepEqual([review.ageSeconds, review.sameNetwork, review.remotePage], [412, false, false], 'the service passes provenance to its approve prompt');
+    const text = reviewDetails(review);
+    assert.match(text, /^Client \(name chosen by the app, not verified\): "Claude"\nRedirect \(chosen by the app, not verified\): "https:\/\/claude\.ai\/api\/mcp\/auth_callback"/);
+    assert.match(text, /Sign-in page opened 412 seconds ago from what appears to be a different network than this computer's\./);
+    assert.match(text, /WARNING: this sign-in appears to come from a different network than this computer's/);
+    assert.match(text, /Never approve a code someone sent you/);
+    assert.doesNotMatch(text, /remote control page/, 'an ordinary assistant is not described as the remote page');
+  } finally { await control?.close(); await rm(directory, { recursive: true, force: true }); }
+  const same = reviewDetails({ clientName: 'Codex‮', redirectUri: 'http://127.0.0.1/callback', ageSeconds: 9, sameNetwork: true });
+  assert.match(same, /opened 9 seconds ago from this computer's network\./); assert.doesNotMatch(same, /WARNING/);
+  const page = reviewDetails({ clientName: 'Kitsuvo remote control', redirectUri: 'https://relay.example/remote', ageSeconds: 3, sameNetwork: null, remotePage: true });
+  assert.match(page, /opened 3 seconds ago\./, 'an unknown network (an IPv4/IPv6 mismatch) states nothing'); assert.doesNotMatch(page, /WARNING/);
+  assert.match(page, /This links a Kitsuvo remote control page\. It can also ask this computer for a terminal, which you approve separately\./);
+  assert.match(same, /"Codex\\u202e"/, 'untrusted metadata cannot write terminal control characters');
+  const legacy = reviewDetails({ clientName: 'Codex', redirectUri: 'http://127.0.0.1/callback' });
+  assert.doesNotMatch(legacy, /Sign-in page opened|WARNING/, 'older relays send no provenance'); assert.match(legacy, /Only approve if you opened this sign-in page yourself/);
+});

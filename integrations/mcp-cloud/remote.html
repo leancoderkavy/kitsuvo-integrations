@@ -28,7 +28,7 @@
       <li>Come back and refresh that page to finish.</li>
     </ol>
     <button id="start" type="button" class="primary">Link this device</button>
-    <p class="fine">You control Kitsuvo's separate agent profile, never its signed-in tabs. The link lasts while this browser tab stays open.</p>
+    <p class="fine">You control Kitsuvo's separate agent profile, never its signed-in tabs. Closing this tab does not unlink this device: choose <strong>Unlink this device</strong> when you finish. The link ends after 12 hours.</p>
   </section>
 
   <main id="control" hidden>
@@ -63,6 +63,7 @@
     <section id="terminalPanel" hidden aria-labelledby="terminalTitle">
       <h2 id="terminalTitle">Remote terminal</h2>
       <p class="fine">Request a new shell on the connected computer. Someone there must choose a starting folder and approve this session. Commands run with that user's permissions; the folder is not a sandbox.</p>
+      <p id="terminalDevice" class="fine"></p>
       <p id="terminalStatus" role="status" aria-live="polite">Terminal access requires separate approval.</p>
       <div class="bar">
         <button id="requestTerminal" class="primary" type="button">Request terminal access</button>

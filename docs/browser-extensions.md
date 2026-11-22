@@ -33,7 +33,7 @@ to `site/downloads/`; browser-store signing is not part of archive generation.
 | --- | --- | --- |
 | Chrome, Edge, Opera, Brave, Vivaldi | `dist/extensions/chromium/` | Load unpacked in the browser's extension developer mode |
 | Firefox | `dist/extensions/firefox/` | Load `manifest.json` using `about:debugging` for temporary testing; public installs require Mozilla signing |
-| Safari | `dist/extensions/safari/` | Package through Apple's Safari Extension Packager or Xcode, then test and sign the containing app |
+| Safari | `dist/extensions/safari/` | Package with `scripts/package_safari_extension.py` (universal by default) or Apple's Safari Extension Packager / Xcode, then test and sign the containing app for Mac and, when submitting the universal build, iPhone/iPad |
 
 The corresponding ZIPs are in `dist/`. These are upload/source archives,
 not signed Chrome CRXs, Firefox XPIs, or Safari applications. Chromium-based
@@ -83,10 +83,16 @@ when `FIREFOX_PATH` is absent. Evidence is under
 
 `Browser extension qualification` repeats Chromium/Firefox runtime checks on
 Windows and macOS and generates an unsigned Safari containing app on a macOS
-runner. `python3 scripts/package_safari_extension.py` uses Apple's current
+runner. `python3 scripts/package_safari_extension.py` defaults to a universal
+iOS/iPadOS/macOS containing app (pass `--macos-only` for the legacy Mac-only
+path). On Linux it runs prepare-only metadata. On a Mac it uses Apple's current
 packager (or the older converter) and compiles the embedded extension with
-Xcode. A successful unsigned build does not establish Safari runtime support,
-signing, or store approval. Real Safari device testing remains a release gate.
+Xcode for each requested platform. It reads either `project.pbxproj` or Xcode
+27's `project.xcproj`, and builds the `(iOS)` and `(macOS)` schemes of a
+universal project separately. A successful unsigned build does not
+establish Safari runtime support, signing, or store approval. Real Safari
+device testing on iPhone, iPad and Mac remains a release gate; App Store
+Connect upload is founder-only.
 
 ## Accessibility and localization
 
@@ -134,7 +140,9 @@ allowlist names words that are spelled the same in that language.
 The toolbar popup offers **Scan this page**, the evidence report, and an
 optional search filter for Google.com, Bing, and DuckDuckGo, including its
 no-AI search page, and optionally Google's country sites (below). Filtered results
-have a **Show hidden results** control on the search page. Only hosting
+have a **Show hidden results** control on the search page. An individual
+hidden result offers **Show** and **Why** next to it. **Why** opens local
+evidence in an extension page. Only hosting
 signals that reach the native 70 threshold are filtered; weaker hosting such
 as Replit is not hidden on hosting alone. Search-engine markup can change;
 unrecognized results remain visible.
@@ -147,7 +155,7 @@ Search Assist) and the engine's links into its AI chat, reading page markup
 only. A hidden answer gets a page banner with **Show AI answer**, which keeps
 that answer visible for the rest of the page. Hidden chat links get no banner
 and return when the switch is turned off. The search-site access is removed
-only when both search switches are off.
+when the last search mode is turned off.
 
 While either search switch is on, the search page also shows a quiet status
 line in the same banner, so a search where nothing was hidden still says what
@@ -184,8 +192,8 @@ so discussions, forums, Q&A, Wikipedia and pages dated before 2023 come first.
 It never hides a row and reads only the results page; rows the filter hides
 keep their place. `human-mode.js` is generated from `src/inject/human_mode.js`
 by `scripts/build_extensions.py`, so the extension and the apps share one
-scorer. A note before the results offers **Original order**. It asks for the
-same search-site access as the other search settings, inside its own click.
+scorer. A note before the results offers **Original order**. It uses the same
+selected search engines as the other search modes.
 See [Human mode](human-mode.md).
 
 The search settings, and a hidden status line, ride along with the
@@ -196,12 +204,17 @@ asynchronous storage read. Storage is still read and wins: always-show hosts
 are applied and a stale flag is undone in the same task, before a paint. The
 background re-registers only when the script list or matches change; on every
 browser start it used to unregister and register again, which left a gap.
+Open search tabs are also refreshed when a search setting is turned on or
+search access is granted, so the filter works without a reload. Tabs the
+browser has discarded still need one.
 Chromium also loads registered scripts a moment after it starts, so a search
 page restored or opened in that moment got no script at all. At browser start
 (and on install, which is how a command-line-loaded package starts) the
 background injects the same files into open search tabs and into search pages
 that change status in the next 5 seconds; the script keeps one live copy per
-page, so a page that already runs it is unchanged. On a streamed local fixture
+page, so a page that already runs it is unchanged. Enabling a search mode
+or granting an engine also applies the active modes to eligible open results
+tabs. Private, discarded and ungranted tabs are skipped. On a streamed local fixture
 (`scripts/bench_extension_search.mjs`, Chromium) the first page after a
 restart went from an AI answer that was never hidden to about 400 ms visible,
 and an ordinary page went from 1 painted frame of AI answer to none.
@@ -221,23 +234,26 @@ that. Settings are only ever added between versions, never renamed, so an
 update writes nothing to storage; `tests/extension-lifecycle.test.cjs` checks
 every stored settings shape and every search registration released so far.
 
-**Also on Google (localized)** (0.1.14, founder-approved exception to the
-scope freeze on 2026-10-24) extends both search settings to Google's country
-sites. It is a separate optional grant on top of `www.google.com/search`: an
-unticked checkbox in the popup and on the welcome page, shown while a search
-setting is on, that asks for `https://www.google.<domain>/search*` for 45
-country domains only inside its own click. Its state is the grant itself, so
-it adds no storage key. Unticking it, or turning both search settings off,
-removes that access; the background registers the search script on whichever
-granted sites remain, so revoking one country in browser settings leaves the
-others working. The domains cover the 31 supported locales and the largest
-English markets: co.uk, ca, com.au, co.nz, ie, co.za, com.sg, com.ph, co.in,
-de, at, ch, fr, be, es, com.mx, com.ar, com.co, it, pt, com.br, nl, pl, ru,
-com.ua, com.tr, ro, se, com.sa, ae, com.eg, co.ma, co.il, com.pk, com.bd,
-co.id, com.my, com.vn, co.th, co.jp, co.kr, com.tw, com.hk, co.ke and co.tz.
-Persian has no Google country site and uses google.com. `GOOGLE_COUNTRY_DOMAINS`
-lists them identically in `background.js`, `popup.js` and `welcome.js`, and
-`scripts/build_extensions.py` reads it into every manifest.
+**Search engines** in the popup and Setup guide lists four independent access
+choices. Select Google.com, Bing, DuckDuckGo, or **Google (localized)** to
+request access to that group only. Mode choices do not request access. Clear
+an engine to remove its access and keep the other engines as selected. If
+browser settings remove some access inside a group, the group keeps its
+existing grants and offers **Grant remaining access**. The background runs
+the search script only on granted sites. If all access is revoked externally,
+mode choices stay saved and take effect if access is granted again.
+
+The **Setup guide** includes a replayable fictional search. It runs offline
+and asks for no site access. **Show**, **Why**, and **Show AI answer** are safe
+examples of revealing or inspecting results and AI answers independently.
+
+The separate Google country grant covers co.uk, ca, com.au, co.nz, ie, co.za,
+com.sg, com.ph, co.in, de, at, ch, fr, be, es, com.mx, com.ar, com.co, it, pt,
+com.br, nl, pl, ru, com.ua, com.tr, ro, se, com.sa, ae, com.eg, co.ma, co.il,
+com.pk, com.bd, co.id, com.my, com.vn, co.th, co.jp, co.kr, com.tw, com.hk,
+co.ke and co.tz. Persian has no Google country site and uses google.com.
+Google grants include both the apex and www hosts. The extension and the
+manifest builder use the same origin table in `search-access.js`.
 Country result pages use the google.com markup, so the filter needs no change.
 AI answers are found by heading text, which Google localizes: the heading list
 (`PANEL_TITLE`, shared character for character with the desktop finder in
@@ -286,41 +302,35 @@ platform name, or "Likely mass-produced page" when the entry names none.
 **Show** is a button with `aria-expanded`, described by the reason; it reveals
 that result alone and becomes **Hide**. The choice follows the result's address
 across engine re-renders and ends with the search (a new query starts hidden
-again); nothing is stored. **Wrong?** is a plain link to
-`https://kitsuvo.com/disputes?url={encodeURIComponent(result URL)}` in a new
-tab with `rel="noopener noreferrer"`; nothing is sent unless the user follows
-it. Lines use the row's own element (`li` on Bing, `tr` on DuckDuckGo Lite),
+again); nothing is stored. **Why?** opens the extension’s explanation for the
+selected host. **Wrong?** opens `https://kitsuvo.com/disputes` in a new tab
+with `rel="noopener noreferrer"`. The address of the disputed result stays
+on the device until the user chooses what to share. Lines use the row's own element (`li` on Bing, `tr` on DuckDuckGo Lite),
 are put back if an engine drops them, and leave with the hidden state (Show
 hidden results, filter off, always-show, recycled rows).
 
-A new install opens a welcome page (`welcome.html`) in one tab. Extension,
-browser and shared-module updates never open it. The page explains page scans,
-**Hide AI answers in search** and the search filter, and offers both search
-settings as unticked checkboxes. Each checkbox asks for the search-site access
-only inside its own click, and a declined prompt leaves the setting off. The
-page also says where the controls live later and links to
-`https://kitsuvo.com/install` without a query string, and has one line about
-the status line on search pages. It makes no network requests. Finishing,
-leaving or closing it records guide version 5, so the popup does not repeat
-the same steps. A new install is therefore not walked through the popup's
-Rate Kitsuvo link. The popup introduces version 6 (Hidden this week) and
-version 7 (Human mode) itself, once each. The popup's **Setup guide** footer link
-reopens it.
+A new install opens the Setup guide (`welcome.html`) in one tab. The popup's
+**Setup guide** link also opens it. It explains page scans and the status line,
+offers the AI-answer and site-filter settings, and lets the user grant access
+by engine. The two modes start off. Declining a grant leaves existing choices
+in place. The guide also links to `https://kitsuvo.com/install` without a query
+string. It makes no network requests. Finishing, leaving or closing it records
+the original guide through version 5. The offline practice introduction saves
+its own version when finished or skipped. **Replay practice search** remains
+available in the Setup guide.
 
-The popup's nonblocking guide appears the first time it opens unless the
-welcome page already recorded it. It persists its completed/dismissed version
-in local extension storage, and **Help** replays all of its steps. Version 5
-has five steps: page scans, Hide AI answers, the Setup guide link, the status
-line checkbox and the footer links. Step 5 points at **Rate Kitsuvo** in store
-installs and at the full-browser link otherwise, and is skipped if neither link
-is shown. Version 6 adds step 6 (the Hidden this week checkbox) and version 7
-adds step 7 (the Human mode checkbox); both only point at their setting.
-Someone who closed an earlier version sees only the newer steps once
-(version 2 sees steps 3 to 7; version 5 sees steps 6 and 7; version 6 sees
-step 7). Close and Escape
-restore focus. Neither the guide nor the welcome page scans, ticks a setting
-or grants access on the user's behalf. Keyboard, reduced-motion, and narrow
-layouts are supported.
+The popup's nonblocking guide appears when there are unseen features. A tab
+opened to explain a result leaves the guide for the next toolbar visit.
+Closing the popup while the guide is showing counts as dismissal. The popup
+saves the guide version in local storage, and **Help** replays all steps. Version 5 covers the page scan, Hide AI answers, the
+Setup guide link, the status checkbox and the footer links. Step 5 points at
+**Rate Kitsuvo** in store installs and at the full browser link otherwise. It
+is skipped if neither link is shown. Versions 6 and 7 introduce Hidden this
+week and Human mode. Version 8 adds engine access and shows where to try the
+offline search and find the new **Why** action. A user who completed version 7
+sees the two version 8 steps once. Close and Escape return focus to Help. The
+guide explains settings and permissions without changing either on the user's
+behalf.
 
 The popup footer links to `https://kitsuvo.com/install` (**Get the full
 Kitsuvo browser (Mac and Windows)**, new tab, no query string or channel

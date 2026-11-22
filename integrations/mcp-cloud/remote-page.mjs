@@ -1,7 +1,10 @@
 // Kitsuvo remote control: a page served by the relay itself (same origin, so
 // the relay's Origin check and CSP need no exceptions). It links like any MCP
 // client: OAuth with PKCE, approved by the person in Kitsuvo, then MCP over
-// /mcp. Tokens live in sessionStorage only, so closing the tab ends the link.
+// /mcp. Tokens live in sessionStorage only. Closing the tab does NOT unlink:
+// browsers restore sessionStorage with a reopened tab or session, and the grant
+// stays valid on the relay (at most 12 hours). Only Unlink this device, or
+// Disconnect all assistants in Kitsuvo, revokes it.
 // Everything the browser returns is untrusted and rendered as text.
 const $ = id => document.getElementById(id);
 const origin = location.origin;
@@ -246,6 +249,8 @@ async function connect() {
   await initialize();
   const computer = await remoteApi('/remote/computer');
   $('computer').textContent = `Connected computer: ${computer.name}`;
+  // Relay-derived, so the person at the host can match a terminal request to this device.
+  $('terminalDevice').textContent = computer.device ? `The host computer will show your terminal request as “${computer.device}”. Ask them to approve only that one.` : '';
   terminalAvailable = computer.terminal;
   $('requestTerminal').disabled = !terminalAvailable;
   if (!terminalAvailable) $('terminalStatus').textContent = 'Remote terminal is unavailable on this computer. Use the current desktop app with Developer tools enabled.';
@@ -281,11 +286,18 @@ function wire() {
   $('signout').onclick = async () => {
     // Local unlink must not wait for an offline or stalled terminal host.
     endTerminal().catch(() => {});
-    const refreshToken = store.getItem('refresh');
-    forget(); status('This device is unlinked.');
-    if (refreshToken) await fetch('/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ token: refreshToken, client_id: store.getItem('client_id') || '' }) }).catch(() => {});
-
+    const refreshToken = store.getItem('refresh'), gen = generation + 1;
+    // Tokens are forgotten here either way; only the relay's answer says the grant is gone.
+    forget(); status('Unlinking this device…');
+    let confirmed = !refreshToken;
+    if (refreshToken) {
+      try {
+        confirmed = (await fetch('/revoke', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ token: refreshToken, client_id: store.getItem('client_id') || '' }) })).ok;
+      } catch {}
+    }
+    if (gen !== generation) return;
+    status(confirmed ? 'This device is unlinked.' : 'Unlinking was not confirmed. This tab no longer holds the link; to be sure it has ended, use Disconnect all assistants in Kitsuvo.');
   };
 }
 

@@ -22,8 +22,8 @@
     "test": "node --test --test-concurrency=2 test/*.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "2.0.3",
-    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/ext-apps": "2.1.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "esbuild": "0.28.2"
   },
   "overrides": {

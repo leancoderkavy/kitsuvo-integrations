@@ -47,6 +47,25 @@ export function browserTransportConfig(env = process.env, app = false, help = ''
 
 const display = value => JSON.stringify(value).replace(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
+// What an approver can trust. The client name and redirect are whatever the app
+// registered, so a phisher can copy a real assistant's. The relay observes only
+// when the sign-in page was opened and whether from this connector's network
+// (an address comparison, so a VPN or mobile data can differ: it is a hint).
+// remotePage marks a client whose only redirect is the relay's /remote page; its
+// grant can also ask for a terminal. Older relays send no provenance. JSON quoting keeps
+// untrusted metadata from writing terminal control characters.
+export function reviewDetails(review) {
+  const lines = [`Client (name chosen by the app, not verified): ${display(review.clientName)}`, `Redirect (chosen by the app, not verified): ${display(review.redirectUri)}`];
+  if (Number.isFinite(review.ageSeconds)) {
+    const where = review.sameNetwork === true ? ' from this computer\'s network' : review.sameNetwork === false ? ' from what appears to be a different network than this computer\'s' : '';
+    lines.push(`Sign-in page opened ${Math.max(0, Math.round(review.ageSeconds))} seconds ago${where}.`);
+  }
+  if (review.sameNetwork === false) lines.push('WARNING: this sign-in appears to come from a different network than this computer\'s. Do not approve unless you started it yourself on another device just now.');
+  if (review.remotePage === true) lines.push('This links a Kitsuvo remote control page. It can also ask this computer for a terminal, which you approve separately.');
+  lines.push('Only approve if you opened this sign-in page yourself in the last few minutes. Never approve a code someone sent you: whoever started the sign-in receives this access.');
+  return lines.join('\n');
+}
+
 // `plusCode` is a Kitsuvo Plus activation code. Callers pass it only after the
 // user opted in to cloud access; it never travels anywhere but this relay.
 export function connectBrowser({ origin, backend, onMessage = () => {}, connectorKey, plusCode }) {
@@ -132,9 +151,8 @@ async function main() {
       else if (message.type === 'review') {
         if (approvalPending) return;
         approvalPending = true;
-        // JSON quoting prevents untrusted client metadata from writing terminal
-        // control characters. Never print token, native control key or page data.
-        console.error(`Client: ${display(message.clientName)}\nRedirect: ${display(message.redirectUri)}\nPermission: navigate, manage tabs, click, type, run page JavaScript, read snapshots, reports and supported screenshots, select client-supplied upload bytes, access origin-scoped bookmark/history/download metadata and change allowed appearance/performance/filter preferences in your isolated agent profile. Task grants can narrow this access. Reading a task download’s local PDF/text content requires separate approval of that exact file in Kitsuvo; extracted text is shared with the connected assistant. Saved research and workflows stay local, and workflow runs need separate review. OS dialogs and sensitive access remain under your control.`);
+        // Never print token, native control key or page data.
+        console.error(`${reviewDetails(message)}\nPermission: navigate, manage tabs, click, type, run page JavaScript, read snapshots, reports and supported screenshots, select client-supplied upload bytes, access origin-scoped bookmark/history/download metadata and change allowed appearance/performance/filter preferences in your isolated agent profile. Task grants can narrow this access. Reading a task download’s local PDF/text content requires separate approval of that exact file in Kitsuvo; extracted text is shared with the connected assistant. Saved research and workflows stay local, and workflow runs need separate review. OS dialogs and sensitive access remain under your control.`);
         if ((await ask('Grant this client access? Type APPROVE: ')) === 'APPROVE') connection.approve(message.id);
         approvalPending = false;
       } else if (message.type === 'approved') console.error('Approved. Refresh the authorization page to finish linking.');

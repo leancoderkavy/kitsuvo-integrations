@@ -54,7 +54,9 @@ export function terminalSessions({ now = () => Date.now() } = {}) {
         if (action === 'stop' || ['closed', 'rejected'].includes(result.state)) sessions.delete(browserId);
         return { status: 200, body: result };
       } catch {
-        stop(browserId);
+        // Only this request's session: a stale call from an ended session must
+        // not stop the terminal another device has opened since.
+        if (sessions.get(browserId) === item) stop(browserId);
         return fail(502, 'Terminal unavailable. Check the host computer, enable Developer tools, and request a new session.');
       }
     },

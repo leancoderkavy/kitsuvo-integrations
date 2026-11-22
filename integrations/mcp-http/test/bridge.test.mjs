@@ -122,7 +122,38 @@ test('HTTP MCP negotiates, forwards tools and results, and rejects untrusted req
 });
 
 
-test('native environment keeps the Codex thread for session links', () => {
+test('HTTP preserves closed native schemas and tool refusals', async t => {
+  const calls = [];
+  const schema = { type: 'object', properties: { action: { type: 'string' }, background: { type: 'boolean' } },
+    required: ['action'], additionalProperties: false };
+  const backend = {
+    listTools: async () => ({ tools: [{ name: 'browser_tabs', inputSchema: schema }] }),
+    callTool: async params => {
+      calls.push(params);
+      return { isError: true, content: [{ type: 'text', text: 'Unknown argument "backgroud" for browser_tabs.' }] };
+    },
+  };
+  const reservation = createBridge(backend);
+  await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
+  const port = reservation.address().port;
+  await new Promise(resolve => reservation.close(resolve));
+  const bridge = createBridge(backend, { port });
+  await new Promise(resolve => bridge.listen(port, '127.0.0.1', resolve));
+  t.after(() => { bridge.closeAllConnections(); bridge.close(); });
+  const client = new Client({ name: 'client-contract-fixture', version: '1' });
+  t.after(() => client.close());
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+  assert.deepEqual((await client.listTools()).tools.find(tool => tool.name === 'browser_tabs').inputSchema, schema);
+  const args = { action: 'select', backgroud: true };
+  const result = await client.callTool({ name: 'browser_tabs', arguments: args });
+  assert.deepEqual(calls[0].arguments, args, 'leave native validation in charge of refusing extra arguments');
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /backgroud/);
+  await assert.rejects(client.callTool({ name: 'browser_tabs', arguments: [] }), { code: -32602 });
+  assert.equal(calls.length, 1, 'a malformed arguments envelope never reaches the backend');
+});
+
+test('native environment keeps the Codex thread only when asked', () => {
   const env = nativeEnvironment({ CODEX_THREAD_ID: 'thread-1', KITSUVO_PROFILE_DIR: '/profile', KITSUVO_MCP_ISOLATED_ONLY:'1', SECRET_TOKEN: 'no' });
   assert.equal(env.CODEX_THREAD_ID, 'thread-1');
   assert.equal(env.KITSUVO_PROFILE_DIR, '/profile');
@@ -130,6 +161,10 @@ test('native environment keeps the Codex thread for session links', () => {
   assert.equal(env.KITSUVO_MCP_ISOLATED_ONLY,'1');
   assert.equal(env.KITSUVO_MCP_SCOPE, 'isolated');
   assert.equal(nativeEnvironment({KITSUVO_MCP_SCOPE:'normal'}).KITSUVO_MCP_SCOPE,'isolated');
+  const shared = nativeEnvironment({ CODEX_THREAD_ID: 'thread-1', KITSUVO_PROFILE_DIR: '/profile' }, { thread: false });
+  assert.equal(shared.CODEX_THREAD_ID, undefined, 'backends for other clients are not the launching thread');
+  assert.equal(shared.KITSUVO_PROFILE_DIR, '/profile');
+  assert.equal(shared.KITSUVO_MCP_SCOPE, 'isolated');
 });
 
 test('headless configuration is explicit and disabled by default', () => {

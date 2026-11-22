@@ -41,6 +41,10 @@ const scope = ['browser'];
 const ToolCallRequestSchema = CallToolRequestSchema.pick({ method: true }).passthrough();
 class BrowserRejection extends Error { constructor(detail) { super('Local browser rejected request.'); this.detail = detail; } }
 const ttl = 600;
+// The relay's own remote control page links a browser tab, often on a borrowed
+// or shared device. Its grant lasts a fixed 12 hours from approval; rotation
+// never extends it.
+const remotePageTtl = 12 * 3600;
 // Unapproved registrations are discarded after a day; advertised confidential
 // secret expiry must match so clients re-register instead of failing later.
 const clientTtl = 86400;
@@ -98,6 +102,13 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
   const resource = new URL('/mcp', issuer);
   const store = durableStore(stateFile, issuer.origin, { tokens: limits.tokenRecords }, { now: clock.wall });
   const { clients, tokens, identities } = store;
+  // Only a client whose sole redirect is the relay's /remote page is treated as
+  // that page. Its name is self-asserted like any other client's.
+  const remotePageUri = new URL('/remote', issuer).href;
+  const remotePageClient = clientId => { const uris = clients.get(clientId)?.client.redirect_uris; return uris?.length === 1 && uris[0] === remotePageUri; };
+  // Refresh tokens are `${grantId}.${secret}`, so a rotated token still names its
+  // family after its record is gone. Tokens issued before this have no prefix.
+  const familyOf = token => /^([A-Za-z0-9_-]{43})\.[A-Za-z0-9_-]{43}$/.exec(token)?.[1];
   // Earlier versions persisted unapproved handshakes. Only an unexpired grant
   // justifies restoring a disconnected identity; orphan records get no priority.
   let pruned=false;
@@ -145,13 +156,15 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
   function makeRoom(clientId, browserId, grantId, renewal) {
     trim(tokens);
     // One browser or client cannot crowd out everyone else: it loses its own oldest grant.
+    // The client cap counts only this browser's grants: public client IDs are not
+    // secret, so grants on another browser must never evict this user's.
     // A refresh renews its own family, which is not a new grant and needs no room;
     // counting it made every rotation at the cap revoke another live grant.
     // A browser may hold more grants than the free cap only from a lapsed Plus
     // period. Those are not trimmed at once: each new grant replaces one.
     if (!renewal) {
       const browserCap = plusActive(browsers.get(browserId)?.plus) ? plusLimits.grantsPerBrowser : limits.grantsPerBrowser;
-      for (const [match, cap, gentle] of [[item => item.browserId === browserId, browserCap, true], [item => item.clientId === clientId, limits.grantsPerClient, false]]) {
+      for (const [match, cap, gentle] of [[item => item.browserId === browserId, browserCap, true], [item => item.clientId === clientId && item.browserId === browserId, limits.grantsPerClient, false]]) {
         const owned = families(item => item.grantId !== grantId && match(item));
         if (gentle && owned.length > cap) revokeGrant(owned.shift());
         else while (owned.length >= cap) revokeGrant(owned.shift());
@@ -165,33 +178,47 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       }
     }
   }
-  async function issue(clientId, browserId, grantId = nonce(), renewal = false) {
-    // Explicit reapproval can renew an installed identity after inactivity.
-    const identity = [...identities.values()].find(item => item.browserId === browserId);
-    if (identity && browsers.has(browserId)) identity.expiresAt = now() + 90 * 86400;
-    clientSources.delete(clientId);
-    makeRoom(clientId, browserId, grantId, renewal);
-    const access = nonce(), refresh = nonce();
-    bounded(tokens, digest(access), { clientId, browserId, grantId, kind: 'access', expiresAt: now() + ttl }, limits.tokenRecords);
-    bounded(tokens, digest(refresh), { clientId, browserId, grantId, kind: 'refresh', expiresAt: now() + (durable(browserId) ? 90 * 86400 : 86400) }, limits.tokenRecords);
-    if (durable(browserId)) {
-      const saved = clients.get(clientId);
-      saved.expiresAt = now() + 90 * 86400;
-      // Keep any confidential secret valid for exactly as long as the record.
-      if (saved.client.client_secret_expires_at) saved.client.client_secret_expires_at = saved.expiresAt;
-      for (const item of identities.values()) if (item.browserId === browserId) item.expiresAt = now() + 90 * 86400;
-    } else {
-      // A temporary connector's client must outlive its one-day refresh token,
-      // or an actively refreshing session failed exactly a day after it
-      // registered. Renewed at most hourly, so refreshes rarely cause a write.
-      const saved = clients.get(clientId);
-      if (saved && saved.expiresAt < now() + clientTtl - 3600) {
-        saved.expiresAt = now() + clientTtl;
+  // `deadline` caps a renewed family's lifetime. Any failure, including a failed
+  // durable write, undoes this issue and calls `rollback` to restore what the
+  // exchange consumed, so the client's retry with the code or refresh token it
+  // still holds succeeds instead of looking like reuse. A family revoked
+  // meanwhile (a concurrent replay) stays revoked, and so does a grant makeRoom
+  // evicted to make room (the retry would evict it again).
+  async function issue(clientId, browserId, grantId = nonce(), { renewal = false, deadline = Infinity, rollback = () => {} } = {}) {
+    const access = nonce(), refresh = `${grantId}.${nonce()}`, issued = [digest(access), digest(refresh)];
+    let inserted = 0, accessExpiry;
+    try {
+      // Explicit reapproval can renew an installed identity after inactivity.
+      const identity = [...identities.values()].find(item => item.browserId === browserId);
+      if (identity && browsers.has(browserId)) identity.expiresAt = now() + 90 * 86400;
+      clientSources.delete(clientId);
+      makeRoom(clientId, browserId, grantId, renewal);
+      const until = remotePageClient(clientId) ? Math.min(deadline, now() + remotePageTtl) : Infinity;
+      accessExpiry = Math.min(now() + ttl, until);
+      bounded(tokens, issued[0], { clientId, browserId, grantId, kind: 'access', expiresAt: accessExpiry }, limits.tokenRecords); inserted++;
+      bounded(tokens, issued[1], { clientId, browserId, grantId, kind: 'refresh', expiresAt: Math.min(now() + (durable(browserId) ? 90 * 86400 : 86400), until) }, limits.tokenRecords); inserted++;
+      if (durable(browserId)) {
+        const saved = clients.get(clientId);
+        saved.expiresAt = now() + 90 * 86400;
+        // Keep any confidential secret valid for exactly as long as the record.
         if (saved.client.client_secret_expires_at) saved.client.client_secret_expires_at = saved.expiresAt;
+        for (const item of identities.values()) if (item.browserId === browserId) item.expiresAt = now() + 90 * 86400;
+      } else {
+        // A temporary connector's client must outlive its one-day refresh token,
+        // or an actively refreshing session failed exactly a day after it
+        // registered. Renewed at most hourly, so refreshes rarely cause a write.
+        const saved = clients.get(clientId);
+        if (saved && saved.expiresAt < now() + clientTtl - 3600) {
+          saved.expiresAt = now() + clientTtl;
+          if (saved.client.client_secret_expires_at) saved.client.client_secret_expires_at = saved.expiresAt;
+        }
       }
+      await persist();
+    } catch (error) {
+      if (issued.filter(key => tokens.has(key)).length === inserted) { for (const key of issued) tokens.delete(key); rollback(); }
+      throw error;
     }
-    await persist();
-    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: ttl, scope: 'browser' };
+    return { access_token: access, refresh_token: refresh, token_type: 'Bearer', expires_in: Math.max(1, accessExpiry - now()), scope: 'browser' };
   }
   function revokeGrant(grantId) {
     terminals.revoke(grantId);
@@ -207,6 +234,21 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
     if (!item?.used || item.clientId !== client.client_id) return;
     if (item.grantId) revokeGrant(item.grantId);
     map.delete(digest(value));
+    return persist().then(() => { throw new InvalidGrantError('Grant reuse detected; access was revoked.'); });
+  }
+  // A prefixed refresh token that is no longer stored while its family still has
+  // live tokens for this client was rotated away; it still names that family.
+  function rotatedFamily(token, client) {
+    const family = familyOf(token);
+    if (!family || tokens.has(digest(token))) return;
+    if ([...tokens.values()].some(item => item.grantId === family && item.clientId === client.client_id && !item.used && item.expiresAt > now())) return family;
+  }
+  // Reuse of any earlier generation revokes the family, however many rotations
+  // ago it was spent.
+  function rotatedReuse(token, client) {
+    const family = rotatedFamily(token, client);
+    if (!family) return;
+    revokeGrant(family);
     return persist().then(() => { throw new InvalidGrantError('Grant reuse detected; access was revoked.'); });
   }
   const provider = {
@@ -253,7 +295,7 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       } else {
         // Plain text has no executable content or third-party requests. Approval
         // happens in the connected browser's terminal, never from this page.
-        res.type('text/plain').send(`Kitsuvo browser access\n\nClient: ${display(client.client_name || 'Unnamed client')}\nRedirect: ${display(params.redirectUri)}\nPermission: navigate, manage tabs, click, type, run page JavaScript, read snapshots, reports and supported screenshots, select client-supplied upload bytes, access origin-scoped bookmark/history/download metadata and change allowed appearance/performance/filter preferences in your isolated Kitsuvo agent profile. Task grants can narrow this access. Reading a task download’s local PDF/text content requires separate approval of that exact file in Kitsuvo; extracted text is shared with the connected assistant. Saved research and workflows stay local, and workflow runs need separate review. OS dialogs and sensitive access remain under your control.\n\nIn Kitsuvo, open Settings → Assistants → Remote access and paste this code:\n${request.id}\n\nUsing the terminal connector instead? Enter:\napprove ${request.id}\n\nReview the client details there and explicitly confirm. Then refresh this page.\nApproval expires in ten minutes. A temporary connector revokes access when closed. An installed background connector keeps approved access for up to 90 days of inactivity; use service.mjs revoke or disconnect this app to revoke it.\n`);
+        res.type('text/plain').send(`Kitsuvo browser access\n\nClient (name chosen by the app): ${display(client.client_name || 'Unnamed client')}\nRedirect (chosen by the app): ${display(params.redirectUri)}\nPermission: navigate, manage tabs, click, type, run page JavaScript, read snapshots, reports and supported screenshots, select client-supplied upload bytes, access origin-scoped bookmark/history/download metadata and change allowed appearance/performance/filter preferences in your isolated Kitsuvo agent profile. Task grants can narrow this access. Reading a task download’s local PDF/text content requires separate approval of that exact file in Kitsuvo; extracted text is shared with the connected assistant. Saved research and workflows stay local, and workflow runs need separate review. OS dialogs and sensitive access remain under your control.\n\nOnly continue if you opened this sign-in page yourself in the last few minutes. Never paste a code someone sent you: whoever started this sign-in receives the access you approve.\n\nIn Kitsuvo, open Settings → Assistants → Remote access and paste this code:\n${request.id}\n\nUsing the terminal connector instead? Enter:\napprove ${request.id}\n\nReview the client details there and explicitly confirm. Then refresh this page.\nApproval expires in ten minutes. A temporary connector revokes access when closed. An installed background connector keeps approved access for up to 90 days of inactivity; use service.mjs revoke or disconnect this app to revoke it.\n`);
       }
     },
     async challengeForAuthorizationCode(client, code) { return replayed(codes, code, client) ?? record(codes, code, client).params.codeChallenge; },
@@ -265,20 +307,21 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       // Keep a spent marker (memory only) so a replay can revoke what it issued.
       const grantId = nonce();
       codes.set(digest(code), { clientId: client.client_id, browserId: item.browserId, grantId, used: true, expiresAt: now() + ttl });
-      return issue(client.client_id, item.browserId, grantId);
+      return issue(client.client_id, item.browserId, grantId, { rollback: () => codes.set(digest(code), item) });
     },
     async exchangeRefreshToken(client, token, scopes, target) {
       checkResource(target); checkScopes(scopes);
-      store.check(); const replay = replayed(tokens, token, client); if (replay) return replay;
+      store.check(); const replay = replayed(tokens, token, client) ?? rotatedReuse(token, client); if (replay) return replay;
       const item = record(tokens, token, client);
       if (item.kind !== 'refresh') throw new InvalidGrantError('Refresh token required.');
-      // Rotate within the family: live tokens go, the spent refresh token stays
-      // as a marker until its own expiry. Only the two newest markers are kept.
-      const markers = [];
-      for (const [key, other] of tokens) if (other.grantId === item.grantId) { if (other.used) markers.push(key); else tokens.delete(key); }
-      for (const key of markers.slice(0, -1)) tokens.delete(key);
-      tokens.set(digest(token), { ...item, used: true });
-      return issue(client.client_id, item.browserId, item.grantId, true);
+      // Rotate within the family: its live tokens go. A prefixed token needs no
+      // spent marker (rotatedReuse finds its family). A token issued before
+      // prefixes keeps one until its own expiry, so its reuse is still detected.
+      const removed = [];
+      for (const [key, other] of tokens) if (other.grantId === item.grantId && !other.used) { removed.push([key, other]); tokens.delete(key); }
+      if (!familyOf(token)) tokens.set(digest(token), { ...item, used: true });
+      return issue(client.client_id, item.browserId, item.grantId, { renewal: true, deadline: item.expiresAt,
+        rollback: () => { for (const [key, other] of removed) tokens.set(key, other); } });
     },
     async verifyAccessToken(token) {
       let item;
@@ -286,11 +329,15 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       if (item.kind !== 'access') throw new InvalidTokenError('Access token required.');
       // The SDK middleware compares expiresAt with the wall clock; report the
       // remaining monotonic lifetime in that frame.
-      return { token, clientId: item.clientId, scopes: scope, expiresAt: Math.floor(clock.wall() / 1000) + item.expiresAt - now(), resource, extra: { browserId: item.browserId } };
+      return { token, clientId: item.clientId, scopes: scope, expiresAt: Math.floor(clock.wall() / 1000) + item.expiresAt - now(), resource, extra: { browserId: item.browserId, grantId: item.grantId } };
     },
+    // Revoking any generation of a refresh token ends its whole family, so a
+    // client that disconnects after its token was rotated (by a thief or a
+    // sibling tab) still cuts off the newest generation.
     async revokeToken(client, { token }) {
       const item = tokens.get(digest(token));
-      if (item?.clientId === client.client_id) { revokeGrant(item.grantId); await persist(); }
+      const grantId = item ? (item.clientId === client.client_id ? item.grantId : undefined) : rotatedFamily(token, client);
+      if (grantId) { revokeGrant(grantId); await persist(); }
     },
   };
   // Session owners are `${clientId}:${browserId}`; group them by browser, and
@@ -369,19 +416,27 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
   app.use(mcpAuthRouter({ provider, issuerUrl: issuer, resourceServerUrl: resource, scopesSupported: scope, resourceName: 'Your isolated Kitsuvo browser', clientRegistrationOptions: { clientSecretExpirySeconds: clientTtl } }));
   const bearer = requireBearerAuth({ verifier: provider, requiredScopes: scope, expectedResource: resource, resourceMetadataUrl: new URL('/.well-known/oauth-protected-resource/mcp', issuer).href });
   app.get('/userinfo', bearer, (req, res) => res.json({ sub: req.auth.extra.browserId }));
+  // The host is shown a relay-derived label with a short fingerprint of the
+  // grant, never the app's self-asserted client name. The page shows the same
+  // label so the person at the host can match the request to the device in hand.
+  const terminalLabel = grantId => `Kitsuvo remote control · ${digest(grantId).slice(0, 6)}`;
   app.get('/remote/computer', bearer, (req, res) => {
     const browser = browsers.get(req.auth.extra.browserId);
     if (!browser) return res.status(503).json({ error: 'Your computer is offline.' });
-    res.json({ name: browser.computer || 'Kitsuvo computer', terminal: !!browser.terminal });
+    const page = remotePageClient(req.auth.clientId);
+    res.json({ name: browser.computer || 'Kitsuvo computer', terminal: !!browser.terminal && page, ...(page ? { device: terminalLabel(req.auth.extra.grantId) } : {}) });
   });
   app.post('/remote/terminal', bearer, (req, res, next) => {
     if (req.headers.origin !== issuer.origin) return res.status(403).end('Same-origin request required.');
+    // Browsers send Origin honestly, but any other client can forge it. Only the
+    // relay's own remote control page may ask the host for a shell.
+    if (!remotePageClient(req.auth.clientId)) return res.status(403).json({ error: 'Terminal access is available only from the Kitsuvo remote control page.' });
     next();
   }, express.json({ limit: '16kb' }), async (req, res) => {
     const grant = record(tokens, req.auth.token);
     const browserId = grant.browserId;
     const result = await terminals.handle({ browserId, grantId: grant.grantId,
-      client: clients.get(grant.clientId)?.client.client_name || 'Remote device',
+      client: terminalLabel(grant.grantId),
       browser: browsers.get(browserId), body: req.body, authorize() {
         const current = record(tokens, req.auth.token);
         if (current.kind !== 'access' || current.grantId !== grant.grantId) throw new InvalidTokenError('Terminal access revoked.');
@@ -420,7 +475,9 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
         server.setRequestHandler(ToolCallRequestSchema,(request,extra)=>{
           const info=server.getClientVersion();
           const client=[info?.title,info?.name].find(value=>typeof value==='string'&&value.trim());
-          const params={...request.params,_meta:{...request.params._meta,...(client?{'kitsuvo/client':client.trim().slice(0,120)}:{}),'kitsuvo/session':taskSession}};
+          // Cut by code points and replace lone surrogates: the browser's JSON parser
+          // rejects a split surrogate pair and would never answer the call.
+          const params={...request.params,_meta:{...request.params._meta,...(client?{'kitsuvo/client':Array.from(client.trim().toWellFormed()).slice(0,120).join('')}:{}),'kitsuvo/session':taskSession}};
           return browser.call('tools/call',params,extra)
           .catch(error=>{ if(!(error instanceof BrowserRejection)) throw error; return {content:[{type:'text',text:error.detail}],isError:true}; });
         });
@@ -576,7 +633,13 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       trim(requests);
       const request = requests.get(message.id);
       if (!request || request.browserId) return send({ type: 'rejected', message: 'Approval expired or already used.' });
-      if (message.type === 'review') return send({ type: 'review', id: request.id, clientName: clients.get(request.clientId)?.client.client_name || 'Unnamed client', redirectUri: request.params.redirectUri, scope });
+      // The name and redirect are whatever the app registered. Only the request's
+      // age and whether it came from this connector's network are relay-observed.
+      // Networks are IPv4 addresses or IPv6 /56s; a dual-stack home can reach the
+      // relay over both, so a family mismatch is unknown (null), not "different".
+      if (message.type === 'review') return send({ type: 'review', id: request.id, clientName: clients.get(request.clientId)?.client.client_name || 'Unnamed client', redirectUri: request.params.redirectUri, scope,
+        ageSeconds: Math.max(0, now() - (request.expiresAt - ttl)), remotePage: remotePageClient(request.clientId),
+        sameNetwork: request.source.includes(':') === browser.source.includes(':') ? request.source === browser.source : null });
       if (!browser.established) {
         const admitted = admit(true, browser.installed, source, browser.plus, browser);
         if (!admitted) return send({ type: 'rejected', id: message.id, message: 'Connector capacity reached. Retry later.' });

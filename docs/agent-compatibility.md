@@ -166,6 +166,12 @@ const result = await browser.call(toolName, toolArguments, { signal });
 browser.close();
 ```
 
+Native tools reject unlisted top-level arguments before they contact the browser.
+Use `tools/list` to check which arguments the installed host accepts. Send an
+object in the `arguments` field, or omit that field if there are no arguments.
+A batch checks every step before sending input. An unknown-argument error names
+the argument and, for a batch, the step to correct.
+
 Keep tool arguments as parsed JSON objects, preserve `isError` and observed
 content, and return the result through the provider's documented tool-result
 message. The application owns the authenticated MCP client's lifetime and
