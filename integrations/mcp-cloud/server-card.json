@@ -1809,7 +1809,7 @@
     {
       "name": "browser_resize",
       "title": "Responsive size",
-      "description": "Show the selected tab at a phone, tablet or custom size (Kitsuvo's responsive mode), or turn that off. Selects the target as the visible tab and waits for layout. Returns actual frame_width/frame_height and capped when the window is too small. Mobile changes the HTTP and JavaScript user agent on Windows and macOS. Windows also adds touch input and meta viewport handling; macOS keeps desktop WebKit input/viewport semantics. Results distinguish mobile_user_agent from touch_emulation. Reload for sites that check the device. Devices: iphone-se, iphone-16, iphone-16-pro-max, pixel-8, galaxy-s24, ipad-mini, ipad-air, ipad-pro, laptop, desktop.",
+      "description": "Show the selected tab at a phone, tablet or custom size (Kitsuvo's responsive mode), or turn that off. Selects the target as the visible tab and waits for layout. Returns actual frame_width/frame_height and capped when the window is too small; page_settled is true once the page itself measures that size, false if it could not be confirmed within 1 s. Mobile changes the HTTP and JavaScript user agent on Windows and macOS. Windows also adds touch input and meta viewport handling; macOS keeps desktop WebKit input/viewport semantics. Results distinguish mobile_user_agent from touch_emulation. Reload for sites that check the device. Devices: iphone-se, iphone-16, iphone-16-pro-max, pixel-8, galaxy-s24, ipad-mini, ipad-air, ipad-pro, laptop, desktop.",
       "inputSchema": {
         "type": "object",
         "properties": {

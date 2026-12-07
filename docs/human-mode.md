@@ -63,11 +63,22 @@ years elsewhere in the text do not count.
   it. Ads, image results and engine panels are never moved.
 - Results loaded later (more results, infinite scroll) are ordered among
   themselves below the results already placed, so nothing already seen jumps.
+  A result the engine inserts between others keeps that engine position for
+  Original order and for turning the setting off. The position comes from the
+  results on either side of it when they are also next to each other in the
+  engine's order, or from the engine's first result. When the page does not
+  show where it belongs, it goes after the results already seen. This also
+  applies when the setting is turned off before the next pass has read the
+  new result. A result the engine briefly removes, or reuses for a new
+  address in place, keeps its engine spot.
 - A note appears before the results only when the order differs from the
   engine's: "Human mode reordered these results · Original order". Original
   order restores the engine's order for this page; the note then offers Human
   mode order. A new search uses Human mode again. Turning the setting off
   restores the engine's order and removes the note.
+- A result that moves up shows the signals that raised it, and the note
+  beside Original order summarizes the signals used on the page. The reasons
+  disappear when the engine's order is restored.
 
 ## Tests
 

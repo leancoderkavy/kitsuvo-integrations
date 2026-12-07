@@ -5,28 +5,74 @@
 <main>
 <header><img src="icons/icon-128.png" width="48" height="48" alt=""><h1 data-i18n="Welcome to Kitsuvo">Welcome to Kitsuvo</h1></header>
 <p class="lede" data-i18n="Choose what Kitsuvo does in your searches. Both settings are optional and off until you turn them on.">Choose what Kitsuvo does in your searches. Both settings are optional and off until you turn them on.</p>
+
 <section class="card" aria-labelledby="search-title">
-<h2 id="search-title" data-i18n="On search pages">On search pages</h2>
+<h2 id="search-title" tabindex="-1" data-i18n="On search pages">On search pages</h2>
 <div class="setting"><label for="ai-answers" data-i18n-rich="{0} Hide AI answers in search"><input id="ai-answers" type="checkbox" aria-describedby="ai-answers-note"> Hide AI answers in search</label>
 <p id="ai-answers-note" class="fine" data-i18n="Google AI Overviews and AI Mode, Bing Copilot answers and Duck.ai. Read from the page only. You can show any hidden answer on the page.">Google AI Overviews and AI Mode, Bing Copilot answers and Duck.ai. Read from the page only. You can show any hidden answer on the page.</p></div>
 <div class="setting"><label for="filter" data-i18n-rich="{0} Filter likely AI-builder search results"><input id="filter" type="checkbox" aria-describedby="filter-note"> Filter likely AI-builder search results</label>
-<p id="filter-note" class="fine" data-i18n="Google.com, Bing, and DuckDuckGo. Uses known builder hosting only, without visiting results. You can reveal hidden results on the page. Reload search tabs if needed.">Google.com, Bing, and DuckDuckGo. Uses known builder hosting only, without visiting results. You can reveal hidden results on the page. Reload search tabs if needed.</p></div>
-<div id="google-localized-setting" class="setting" hidden><label for="google-localized" data-i18n-rich="{0} Also on Google (localized)"><input id="google-localized" type="checkbox" aria-describedby="google-localized-note"> Also on Google (localized)</label>
-<p id="google-localized-note" class="fine" data-i18n="Google country sites such as google.de, google.co.jp and google.com.br, for both search settings. Asks for access to those sites only when you tick it.">Google country sites such as google.de, google.co.jp and google.com.br, for both search settings. Asks for access to those sites only when you tick it.</p></div>
-<p class="fine access" data-i18n="Each setting asks for access to the supported search sites only when you turn it on. Access is released when both are off.">Each setting asks for access to the supported search sites only when you turn it on. Access is released when both are off.</p>
+<p id="filter-note" class="fine" data-i18n="Uses known builder hosting without visiting results. Choose Show to reveal a hidden result or Why for its local explanation.">Uses known builder hosting without visiting results. Choose Show to reveal a hidden result or Why for its local explanation.</p></div>
+<fieldset id="search-engines" tabindex="-1" class="engine-options" aria-describedby="search-engines-note">
+<legend data-i18n="Search engines">Search engines</legend>
+<p id="search-engines-note" class="fine" data-i18n="Grant access to the engines you use. Search settings apply only on engines with access. Turning off the last search mode removes search-site access.">Grant access to the engines you use. Search settings apply only on engines with access. Turning off the last search mode removes search-site access.</p>
+<div><label><input id="engine-google" type="checkbox"><span id="engine-google-name">Google.com</span></label><button id="engine-google-add" type="button" aria-labelledby="engine-google-add engine-google-name" hidden data-i18n="Grant remaining access">Grant remaining access</button></div>
+<div><label><input id="engine-bing" type="checkbox"><span id="engine-bing-name">Bing</span></label><button id="engine-bing-add" type="button" aria-labelledby="engine-bing-add engine-bing-name" hidden data-i18n="Grant remaining access">Grant remaining access</button></div>
+<div><label><input id="engine-duckduckgo" type="checkbox"><span id="engine-duckduckgo-name">DuckDuckGo</span></label><button id="engine-duckduckgo-add" type="button" aria-labelledby="engine-duckduckgo-add engine-duckduckgo-name" hidden data-i18n="Grant remaining access">Grant remaining access</button></div>
+<div><label><input id="google-localized" type="checkbox" aria-describedby="google-localized-note"><span id="google-localized-name" data-i18n="Google (localized)">Google (localized)</span></label><button id="google-localized-add" type="button" aria-labelledby="google-localized-add google-localized-name" hidden data-i18n="Grant remaining access">Grant remaining access</button></div>
+<p id="google-localized-note" class="fine" dir="ltr">google.de, google.co.jp, google.com.br</p>
+<p id="search-engine-needed" class="fine" role="status" hidden data-i18n="Choose a search engine to apply your settings.">Choose a search engine to apply your settings.</p>
+<button id="search-settings-retry" type="button" hidden data-i18n="Retry">Retry</button>
+</fieldset>
 <p class="fine" data-i18n="With a setting on, a short line above the results says what Kitsuvo checked or hid. You can hide it on the page and bring it back from the popup.">With a setting on, a short line above the results says what Kitsuvo checked or hid. You can hide it on the page and bring it back from the popup.</p>
 <p id="status" role="status" aria-live="polite" data-i18n="No page data leaves your browser.">No page data leaves your browser.</p>
+</section>
+<section id="practice-real-search" class="card" hidden aria-labelledby="practice-real-title">
+  <h2 id="practice-real-title" data-i18n="Try it">Try it</h2>
+  <p class="fine" data-i18n="Open the Kitsuvo popup on the results page to check whether filtering ran.">Open the Kitsuvo popup on the results page to check whether filtering ran.</p>
+  <div class="actions">
+    <a id="try-google" hidden href="https://www.google.com/search?q=local+park+trail+hours" target="_blank" rel="noopener noreferrer">Google</a>
+    <a id="try-bing" hidden href="https://www.bing.com/search?q=local+park+trail+hours" target="_blank" rel="noopener noreferrer">Bing</a>
+    <a id="try-duckduckgo" hidden href="https://duckduckgo.com/?q=local+park+trail+hours" target="_blank" rel="noopener noreferrer">DuckDuckGo</a>
+  </div>
+</section>
+<section id="practice-guide" class="card" aria-labelledby="practice-title">
+<h2 id="practice-title" data-i18n="Practice search">Practice search</h2>
+<p data-i18n="This fictional search works offline. Practicing does not change your settings or ask for site access.">This fictional search works offline. Practicing does not change your settings or ask for site access.</p>
+<div id="practice-tour" hidden>
+<p data-i18n="Try Show and Why on a hidden result, then reveal the sample AI answer separately.">Try Show and Why on a hidden result, then reveal the sample AI answer separately.</p>
+<div class="actions"><button id="practice-tour-start" type="button" data-i18n="Start practice">Start practice</button><button id="practice-tour-skip" type="button" class="secondary" data-i18n="Skip">Skip</button></div>
+</div>
+<div id="practice-example" hidden>
+<h3 data-i18n="Sample search: park trail hours">Sample search: park trail hours</h3>
+<div class="practice-row">
+<p data-i18n="Example result from an AI-builder host">Example result from an AI-builder host</p>
+<div class="actions">
+<button id="practice-result-toggle" type="button" class="secondary" aria-controls="practice-builder" aria-expanded="false" data-i18n="Show">Show</button>
+<button id="practice-why-toggle" type="button" class="secondary" aria-controls="practice-why" aria-expanded="false" data-i18n="Why?">Why?</button>
+</div>
+<p id="practice-builder" hidden><strong data-i18n="Trail hour finder">Trail hour finder</strong> · trail-finder.example</p>
+<p id="practice-why" hidden data-i18n="This example is hidden because its host represents a known AI site builder. Hosting is a clue about how a page was made.">This example is hidden because its host represents a known AI site builder. Hosting is a clue about how a page was made.</p>
+</div>
+<div class="practice-row">
+<p><strong data-i18n="Example AI answer">Example AI answer</strong></p>
+<button id="practice-answer-toggle" type="button" class="secondary" aria-controls="practice-answer" aria-expanded="false" data-i18n="Show AI answer">Show AI answer</button>
+<p id="practice-answer" hidden data-i18n="The sample answer says the trail closes at dusk.">The sample answer says the trail closes at dusk.</p>
+</div>
+<div class="practice-row"><p><strong data-i18n="Park service trail hours">Park service trail hours</strong> · park-service.example</p></div>
+<button id="practice-finish" type="button" data-i18n="Finish practice">Finish practice</button>
+</div>
+<button id="practice-replay" class="secondary" type="button" hidden data-i18n="Replay practice search">Replay practice search</button>
+</section>
+<section class="card" aria-labelledby="later-title">
+<h2 id="later-title" data-i18n="Change these later">Change these later</h2>
+<p data-i18n="Click the Kitsuvo icon in the toolbar to change these settings. If you can’t see it, pin Kitsuvo from your browser’s extensions menu.">Click the Kitsuvo icon in the toolbar to change these settings. If you can’t see it, pin Kitsuvo from your browser’s extensions menu.</p>
 </section>
 <section class="card" aria-labelledby="scan-title">
 <h2 id="scan-title" data-i18n="Scan this page">Scan this page</h2>
 <p data-i18n-rich="Open the Kitsuvo popup from the toolbar and choose {0} to see local builder evidence for the open tab. Scores are clues, not proof of authorship or safety.">Open the Kitsuvo popup from the toolbar and choose <strong data-i18n="Scan this page">Scan this page</strong> to see local builder evidence for the open tab. Scores are clues, not proof of authorship or safety.</p>
 </section>
-<section class="card" aria-labelledby="later-title">
-<h2 id="later-title" data-i18n="Change these later">Change these later</h2>
-<p data-i18n="Click the Kitsuvo icon in the toolbar to open the popup. It has the same settings, Help to replay the guide and a Setup guide link back to this page. If the icon is hidden, pin Kitsuvo from your browser’s extensions menu.">Click the Kitsuvo icon in the toolbar to open the popup. It has the same settings, Help to replay the guide and a Setup guide link back to this page. If the icon is hidden, pin Kitsuvo from your browser’s extensions menu.</p>
-</section>
 <p class="cross-sell"><a id="full-browser" href="https://kitsuvo.com/install" target="_blank" rel="noopener noreferrer" data-i18n="Get the full Kitsuvo browser (Mac and Windows)">Get the full Kitsuvo browser (Mac and Windows)</a></p>
 <div class="actions"><button id="done" type="button" data-i18n="Done">Done</button><a href="https://kitsuvo.com/privacy#extensions" target="_blank" rel="noopener noreferrer" data-i18n="Privacy">Privacy</a></div>
 </main>
-<script src="locale-data.js"></script><script src="locale.js"></script><script src="welcome.js"></script>
+<script src="locale-data.js"></script><script src="locale.js"></script><script src="search-access.js"></script><script src="search-practice.js"></script><script src="welcome.js"></script>
 </body></html>

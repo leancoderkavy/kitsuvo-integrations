@@ -246,6 +246,13 @@ mode choices stay saved and take effect if access is granted again.
 The **Setup guide** includes a replayable fictional search. It runs offline
 and asks for no site access. **Show**, **Why**, and **Show AI answer** are safe
 examples of revealing or inspecting results and AI answers independently.
+Finishing or skipping practice reveals three links for the same sample search
+on Google, Bing and DuckDuckGo. The search opens only when you choose a link.
+On the results page, **Search filtering** in the toolbar popup shows the
+status for that tab, including counts when the filter ran and whether the
+engine needs access. **Recheck current page** retries the existing search
+script on that tab. **Search engines** moves focus to the engine access controls.
+The status is local and does not probe private tabs.
 
 The separate Google country grant covers co.uk, ca, com.au, co.nz, ie, co.za,
 com.sg, com.ph, co.in, de, at, ch, fr, be, es, com.mx, com.ar, com.co, it, pt,
@@ -281,8 +288,10 @@ line** moves keyboard focus to the results it sat above (a temporary
 results are hidden, the existing text and buttons stay and
 the banner adds **Wrong verdict?**, which lists the hidden hosts, each with
 **Always show {host}**. That writes the same local `alwaysShowHosts` choice as
-the popup, so **Reset {host}** in the popup undoes it. No report is sent
-anywhere. The line links to `https://kitsuvo.com/extensions` (**How this
+the popup, where **Reset {host}** removes it and **Undo last** restores the
+most recent reset while the popup remains open. It applies to search
+filtering only. No report is sent anywhere. The line links to
+`https://kitsuvo.com/extensions` (**How this
 works**, new tab, no query string, `noreferrer`). **Hide this line** stores
 `searchStatus: false`; the popup's **Show Kitsuvo status on search pages**
 checkbox brings it back and is ticked unless the line was hidden. With the
@@ -314,7 +323,7 @@ A new install opens the Setup guide (`welcome.html`) in one tab. The popup's
 offers the AI-answer and site-filter settings, and lets the user grant access
 by engine. The two modes start off. Declining a grant leaves existing choices
 in place. The guide also links to `https://kitsuvo.com/install` without a query
-string. It makes no network requests. Finishing, leaving or closing it records
+string. It makes no background network requests. Finishing, leaving or closing it records
 the original guide through version 5. The offline practice introduction saves
 its own version when finished or skipped. **Replay practice search** remains
 available in the Setup guide.
@@ -327,8 +336,8 @@ Setup guide link, the status checkbox and the footer links. Step 5 points at
 **Rate Kitsuvo** in store installs and at the full browser link otherwise. It
 is skipped if neither link is shown. Versions 6 and 7 introduce Hidden this
 week and Human mode. Version 8 adds engine access and shows where to try the
-offline search and find the new **Why** action. A user who completed version 7
-sees the two version 8 steps once. Close and Escape return focus to Help. The
+offline search and find the new **Why** action. Version 9 introduces the
+tab status and saved-site undo. Close and Escape return focus to Help. The
 guide explains settings and permissions without changing either on the user's
 behalf.
 
