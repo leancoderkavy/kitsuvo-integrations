@@ -140,12 +140,45 @@ export async function controlRequest(directory, data) {
   return res.json();
 }
 
-export async function revokeConnector(directory) {
-  const config = validateConfig(JSON.parse(await readFile(path.join(directory, 'config.json'), 'utf8')));
-  const identity = JSON.parse(await readFile(path.join(directory, 'identity.json'), 'utf8'));
+export async function revokeConnector(directory, { fetch: fetchImpl = globalThis.fetch, forget = false } = {}) {
+  let rawConfig, rawIdentity;
+  try { rawConfig = await readFile(path.join(directory, 'config.json'), 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  const config = validateConfig(JSON.parse(rawConfig));
+  try { rawIdentity = await readFile(path.join(directory, 'identity.json'), 'utf8'); }
+  catch (error) { if (error.code === 'ENOENT') return false; throw error; }
+  const identity = JSON.parse(rawIdentity);
   if (identity.origin !== config.origin || !/^[A-Za-z0-9_-]{43}$/.test(identity.key)) throw new Error('Invalid identity');
-  const response = await fetch(config.origin + '/connector/revoke', {method:'POST', headers:{'X-Kitsuvo-Connector-Key':identity.key}, redirect:'error', signal:AbortSignal.timeout(10000)});
+  const response = await fetchImpl(config.origin + '/connector/revoke', {method:'POST', headers:{'X-Kitsuvo-Connector-Key':identity.key, ...(forget ? {'X-Kitsuvo-Connector-Forget':'1'} : {})}, redirect:'error', signal:AbortSignal.timeout(10000)});
+  if (response.status === 404) return false;
   if (!response.ok) throw new Error('Relay revocation not confirmed');
+  return true;
+}
+
+export async function uninstallConnector(directory, { platform = process.platform, removeService, revoke = revokeConnector, warn = console.warn, log = console.log } = {}) {
+  if (removeService) {
+    await removeService();
+  } else if (platform === 'darwin') {
+    try { execFileSync('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${label}`]); } catch { /* already stopped */ }
+    await rm(path.join(homedir(), 'Library', 'LaunchAgents', `${label}.plist`), { force: true });
+  } else if (platform === 'win32') {
+    try { execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Stop-ScheduledTask -TaskName ${ps(taskName)} -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ${ps(taskName)} -Confirm:$false -ErrorAction SilentlyContinue`]); } catch { /* already removed */ }
+  }
+  let revoked = false, warning;
+  try {
+    revoked = await revoke(directory, { forget: true });
+  } catch (error) {
+    warning = error;
+  } finally {
+    await rm(path.join(directory, 'config.json'), { force: true });
+    await rm(path.join(directory, 'identity.json'), { force: true });
+  }
+  if (warning) {
+    warn('Warning: could not confirm relay revocation while uninstalling. Local startup and connector identity were removed; any relay copy remains unusable until it expires.');
+  } else {
+    log(revoked ? 'Disabled automatic startup and revoked this connector connection.' : 'Disabled automatic startup and removed local connector configuration.');
+  }
+  return { revoked, warned: Boolean(warning) };
 }
 
 async function run(directory) {
@@ -165,10 +198,12 @@ async function run(directory) {
     const readPlus = config.plus === false ? undefined : plusSource({ file: config.plusLicense });
     const plusCode = await readPlus?.();
     connection = connectBrowser({ origin: config.origin, connectorKey: await connectorIdentity(directory, config.origin), plusCode, backend, onMessage: message => control ? control.receive(message) : early.push(message) });
-    if (readPlus) refresh = watchPlus(readPlus, code => connection.plus(code), { initial: plusCode });
-    control = await startControl({ connection, directory }); early.forEach(control.receive);
     connection.socket.on('close', () => { process.exitCode = 1; void stop(); });
     connection.socket.on('error', () => { process.exitCode = 1; void stop(); });
+    if (readPlus) refresh = watchPlus(readPlus, code => connection.plus(code), { initial: plusCode });
+    control = await startControl({ connection, directory });
+    if (stopped) { await control.close(); control = undefined; return; }
+    early.forEach(control.receive);
     process.once('SIGTERM', () => { void stop(); }); process.once('SIGINT', () => { void stop(); });
   } catch (error) { await stop(); throw error; }
 }
@@ -177,7 +212,11 @@ export async function main(args = process.argv.slice(2)) {
   const get = flag => args[args.indexOf(flag) + 1];
   const directory = args.includes('--directory') ? path.resolve(get('--directory')) : serviceDirectory();
   if (args[0] === 'run') return run(directory);
-  if (args[0] === 'revoke') { await revokeConnector(directory); console.log('All approved clients revoked.'); return; }
+  if (args[0] === 'revoke') {
+    const revoked = await revokeConnector(directory);
+    console.log(revoked ? 'All approved clients revoked.' : 'No active connector identity found to revoke.');
+    return;
+  }
   if (args[0] === 'status') { console.log(JSON.stringify(await controlRequest(directory, { action: 'status' }))); return; }
   if (args[0] === 'approve') {
     if (!process.stdin.isTTY) throw new Error('Interactive approval required.');
@@ -205,12 +244,8 @@ export async function main(args = process.argv.slice(2)) {
     return;
   }
   if (args[0] === 'uninstall') {
-    await revokeConnector(directory);
-    if (process.platform === 'darwin') {
-      try { execFileSync('/bin/launchctl', ['bootout', `gui/${process.getuid()}/${label}`]); } catch { /* already stopped */ }
-      await rm(path.join(homedir(), 'Library', 'LaunchAgents', `${label}.plist`), { force: true });
-    } else if (process.platform === 'win32') execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Stop-ScheduledTask -TaskName ${ps(taskName)} -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName ${ps(taskName)} -Confirm:$false`]);
-    await rm(path.join(directory, 'config.json'), { force: true }); console.log('Disabled automatic startup and revoked this connector connection.'); return;
+    await uninstallConnector(directory);
+    return;
   }
   throw new Error('Use install --origin URL --binary PATH --profile PATH --approve-cloud [--no-plus] [--plus-license FILE], status, approve CODE, revoke, run, or uninstall.');
 }

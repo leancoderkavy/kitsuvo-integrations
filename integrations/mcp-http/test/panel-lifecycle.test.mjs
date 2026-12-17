@@ -74,3 +74,18 @@ test('an available preview keeps details collapsed and summarizes detection evid
  h.app.ontoolresult({...page,structuredContent:{...page.structuredContent,panelId:'different-panel'}});
  assert.equal(h.get('inspector').open,true);
 });
+
+test('fresh host-pushed updates render for the same panel while duplicate and untagged replays stay ignored',async()=>{
+ const h=harness();await tick();
+ const pushed=(url,seq)=>({...result(url),_meta:{'kitsuvo/hostUpdateSeq':seq}});
+ h.app.ontoolresult(pushed('https://one.example/',1));await tick();
+ assert.equal(h.get('url').value,'https://one.example/');
+ assert.equal(h.calls.length,0,'fresh host push renders without redundant restore refresh');
+ h.app.ontoolresult(pushed('https://two.example/',2));await tick();
+ assert.equal(h.get('url').value,'https://two.example/','subsequent host push renders for same panelId');
+ h.app.ontoolresult(pushed('https://stale-seq.example/',2));await tick();
+ assert.equal(h.get('url').value,'https://two.example/','duplicate sequence token is ignored');
+ h.app.ontoolresult(result('https://untagged-replay.example/'));await tick();
+ assert.equal(h.get('url').value,'https://two.example/','untagged replay for same panel stays ignored');
+ assert.equal(h.calls.length,0);
+});

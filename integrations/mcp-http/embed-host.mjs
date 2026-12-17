@@ -26,16 +26,26 @@ export async function mountKitsuvo(container, { client, initialUrl, theme = 'lig
   const bridge = new AppBridge(null, hostInfo, { serverTools: {} }, {
     hostContext: { theme, displayMode: 'inline', availableDisplayModes: ['inline'] },
   });
-  let disposed = false, timer, queue = Promise.resolve(), guide, panelId, tab;
+  let disposed = false, timer, queue = Promise.resolve(), guide, panelId, tab, hostUpdateSeq = 0;
+  const remember = result => {
+    if (result && !result.isError) {
+      if (typeof result.structuredContent?.panelId === 'string') panelId = result.structuredContent.panelId;
+      if (Number.isSafeInteger(result.structuredContent?.tab)) tab = result.structuredContent.tab;
+    }
+  };
+  const pushResult = result => {
+    const seq = ++hostUpdateSeq;
+    const tagged = result && typeof result === 'object'
+      ? { ...result, _meta: { ...result._meta, 'kitsuvo/hostUpdateSeq': seq } }
+      : result;
+    return bridge.sendToolResult(tagged);
+  };
   const enqueue = request => {
     if (disposed) return Promise.reject(new Error('Kitsuvo embed was destroyed.'));
     const work = queue.then(() => {
       if (disposed) throw new Error('Kitsuvo embed was destroyed.');
       return client.callTool(request).then(result => {
-        if (!result.isError) {
-          if (typeof result.structuredContent?.panelId === 'string') panelId = result.structuredContent.panelId;
-          if (Number.isSafeInteger(result.structuredContent?.tab)) tab = result.structuredContent.tab;
-        }
+        remember(result);
         return result;
       });
     });
@@ -69,7 +79,7 @@ export async function mountKitsuvo(container, { client, initialUrl, theme = 'lig
     await ready;
     const action = async (name, args) => {
       const result = await enqueue({ name, arguments: args });
-      if (!disposed) await bridge.sendToolResult(result);
+      if (!disposed) await pushResult(result);
       return result;
     };
     // Seed a newly allocated panel before the UI can refresh another chat's tab.
@@ -80,8 +90,14 @@ export async function mountKitsuvo(container, { client, initialUrl, theme = 'lig
       refresh: () => tab === undefined && !panelId ? action('kitsuvo_browser', {}) : panelId
         ? action('kitsuvo_browser_refresh', { panelId, ...(tab !== undefined ? { tab } : {}) })
         : action('kitsuvo_browser_action', { action: 'refresh', tab }),
-      navigate: url => action('kitsuvo_browser', { url }),
-      update: result => disposed ? Promise.reject(new Error('Kitsuvo embed was destroyed.')) : bridge.sendToolResult(result),
+      navigate: url => tab === undefined && !panelId
+        ? action('kitsuvo_browser', { url })
+        : action('kitsuvo_browser_action', { action: 'navigate', ...(panelId ? { panelId } : {}), ...(tab !== undefined ? { tab } : {}), url }),
+      update: result => {
+        if (disposed) return Promise.reject(new Error('Kitsuvo embed was destroyed.'));
+        remember(result);
+        return pushResult(result);
+      },
       setTheme: next => {
         if (disposed) throw new Error('Kitsuvo embed was destroyed.');
         if (!['light', 'dark'].includes(next)) throw new Error('Theme must be light or dark.');

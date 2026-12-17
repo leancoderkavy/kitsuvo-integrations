@@ -50,7 +50,7 @@ platform support and validation limits. Deployment is separate from source.
 
 Install Kitsuvo and put `kitsuvo` on PATH. Use Node.js 24.22.1 or newer:
 
-Download and extract the [integration package](https://kitsuvo.com/downloads/kitsuvo-integrations-0.2.38.zip).
+Download and extract the [integration package](https://kitsuvo.com/downloads/kitsuvo-integrations-0.2.51.zip).
 Open a terminal in its `integrations/mcp-cloud` folder before running the commands
 below. If the browser is not on PATH, set `KITSUVO_BINARY` to its absolute executable
 path. Web hosts need the App-mode commands in the next section for the in-chat panel.

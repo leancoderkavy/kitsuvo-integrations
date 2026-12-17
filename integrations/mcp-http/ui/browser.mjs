@@ -3,7 +3,7 @@ import { App, applyHostStyleVariables } from '@modelcontextprotocol/ext-apps';
 const app = new App({ name: 'Kitsuvo browser', version: '0.2.3' }, {});
 const $ = id => document.getElementById(id);
 let state = {}, busy = false, connected = false, closed = false, generation = 0, hostContext = {};
-let seededPanel, restored = false;
+let seededPanel, restored = false, lastHostUpdateSeq = 0;
 const storageKey = id => `kitsuvo-panel-tab:${id}`;
 function savedTab(id) {
   try { const raw = localStorage.getItem(storageKey(id)); const tab = Number(raw); return raw !== null && Number.isInteger(tab) && tab >= 0 ? tab : undefined; }
@@ -168,7 +168,17 @@ async function restore() {
 }
 app.ontoolresult = result => {
   if (closed) return;
+  const hostSeq = result?._meta?.['kitsuvo/hostUpdateSeq'];
   const identity = result.structuredContent?.panelId ?? result.structuredContent?.tab;
+  if (Number.isSafeInteger(hostSeq) && hostSeq > 0) {
+    if (hostSeq <= lastHostUpdateSeq) return;
+    lastHostUpdateSeq = hostSeq;
+    if (identity !== undefined) seededPanel = identity;
+    restored = true;
+    generation++; setBusy(false);
+    render(result);
+    return;
+  }
   // Hosts replay the original result when a chat remounts, and sometimes after
   // live actions. Seed once, then read the actual tab; never replay stale data.
   if (seededPanel !== undefined && identity === seededPanel) return;

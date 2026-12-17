@@ -97,7 +97,53 @@ impl Connector {
         Ok(())
     }
 }
+fn is_loopback_host(url: &Url) -> bool {
+    match url.host() {
+        Some(url::Host::Domain(host)) => {
+            let host = host.trim_end_matches('.').to_ascii_lowercase();
+            host == "localhost" || host.ends_with(".localhost")
+        }
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    }
+}
+
+fn is_public_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            let [a, b, _, _] = v.octets();
+            !v.is_private()
+                && !v.is_loopback()
+                && !v.is_link_local()
+                && !v.is_broadcast()
+                && !v.is_documentation()
+                && !v.is_unspecified()
+                && !v.is_multicast()
+                && a != 0
+                && a < 240
+                && !(a == 100 && (64..=127).contains(&b))
+                && !(a == 198 && (b == 18 || b == 19))
+        }
+        std::net::IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return is_public_ip(std::net::IpAddr::V4(v4));
+            }
+            let segments = v.segments();
+            // Global unicast only; exclude 6to4, Teredo, documentation and protocol ranges.
+            (segments[0] & 0xe000) == 0x2000
+                && segments[0] != 0x2002
+                && !(segments[0] == 0x2001 && (segments[1] < 0x200 || segments[1] == 0xdb8))
+                && !(segments[0] == 0x3fff && segments[1] < 0x1000)
+                && v != std::net::Ipv6Addr::LOCALHOST
+        }
+    }
+}
+
 pub fn validate_url(input: &str) -> Result<Url> {
+    if input.chars().any(char::is_control) {
+        bail!("Invalid MCP URL");
+    }
     let url = Url::parse(input).context("Invalid MCP URL")?;
     let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
     if !(url.scheme() == "https" || url.scheme() == "http" && local)
@@ -110,6 +156,55 @@ pub fn validate_url(input: &str) -> Result<Url> {
         bail!(
             "MCP URLs require HTTPS (or loopback HTTP), without embedded credentials, queries or fragments"
         );
+    }
+    Ok(url)
+}
+
+/// Validates an OAuth `authorization_endpoint` URL before handing it to the OS
+/// browser (`webbrowser::open`). Requires HTTPS (allowing loopback HTTP only
+/// when the configured connector URL itself is loopback) and refuses embedded
+/// credentials, control characters and non-public IP literals.
+pub fn validate_authorization_url(authorization: &str, connector_url: &Url) -> Result<Url> {
+    if authorization.chars().any(char::is_control) {
+        bail!("OAuth authorization URL contains control characters");
+    }
+    let url = Url::parse(authorization).context("Invalid OAuth authorization URL")?;
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("OAuth authorization URL must not contain embedded credentials");
+    }
+    let connector_loopback = is_loopback_host(connector_url);
+    let auth_loopback = is_loopback_host(&url);
+    let scheme_ok =
+        url.scheme() == "https" || (url.scheme() == "http" && connector_loopback && auth_loopback);
+    if !scheme_ok {
+        bail!("OAuth authorization URL requires HTTPS (or loopback HTTP for a loopback connector)");
+    }
+    // The connector's own host was already accepted by `validate_url`, so a
+    // self-hosted server at a private IP may also be its authorization server.
+    let same_host = url.host().is_some() && url.host() == connector_url.host();
+    match url.host() {
+        _ if same_host => {}
+        Some(url::Host::Ipv4(ip)) => {
+            if !is_public_ip(std::net::IpAddr::V4(ip)) && !(connector_loopback && ip.is_loopback())
+            {
+                bail!("OAuth authorization URL cannot target a non-public IP address");
+            }
+        }
+        Some(url::Host::Ipv6(ip)) => {
+            if !is_public_ip(std::net::IpAddr::V6(ip)) && !(connector_loopback && ip.is_loopback())
+            {
+                bail!("OAuth authorization URL cannot target a non-public IP address");
+            }
+        }
+        Some(url::Host::Domain(domain)) => {
+            let host = domain.trim_end_matches('.').to_ascii_lowercase();
+            if host.is_empty()
+                || (!connector_loopback && (host == "localhost" || host.ends_with(".localhost")))
+            {
+                bail!("OAuth authorization URL cannot target a local host for a public connector");
+            }
+        }
+        None => bail!("OAuth authorization URL is missing a host"),
     }
     Ok(url)
 }
@@ -518,7 +613,7 @@ pub async fn login(name: &str, config: &Connector, approvals: &[String]) -> Resu
     let Connector::Http { url } = config else {
         bail!("Stdio servers use their configured environment; OAuth requires HTTP");
     };
-    validate_url(url)?;
+    let connector_url = validate_url(url)?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let redirect = format!(
         "http://127.0.0.1:{}/callback",
@@ -531,8 +626,9 @@ pub async fn login(name: &str, config: &Connector, approvals: &[String]) -> Resu
         .start_authorization(AuthorizationRequest::new(&redirect).with_client_name("Kitsuvo"))
         .await?;
     let authorization = state.get_authorization_url().await?;
+    let authorization = validate_authorization_url(&authorization, &connector_url)?;
     // Intentional browser handoff: provider scope consent must remain visible.
-    webbrowser::open(&authorization).context("Cannot open the provider's consent page")?;
+    webbrowser::open(authorization.as_str()).context("Cannot open the provider's consent page")?;
     let (mut stream, path) =
         tokio::time::timeout(Duration::from_secs(300), accept_callback(&listener))
             .await
@@ -721,6 +817,56 @@ mod tests {
             "http://[::1]:8787/mcp",
         ] {
             assert!(validate_url(value).is_ok(), "{value}");
+        }
+    }
+    #[test]
+    fn authorization_urls_reject_unsafe_schemes_credentials_and_non_public_targets() {
+        let public = validate_url("https://mcp.example.com/mcp").unwrap();
+        let loopback = validate_url("http://127.0.0.1:8787/mcp").unwrap();
+        assert!(validate_authorization_url(
+            "https://auth.example.com/authorize?response_type=code&client_id=abc",
+            &public
+        )
+        .is_ok());
+        assert!(validate_authorization_url("https://8.8.8.8/authorize?state=1", &public).is_ok());
+        let private = Url::parse("https://10.0.0.5/mcp").unwrap();
+        assert!(validate_authorization_url("https://10.0.0.5/authorize?state=1", &private).is_ok());
+        assert!(validate_authorization_url("https://10.0.0.6/authorize?state=1", &private).is_err());
+        // Loopback HTTP is allowed only when the connector itself is loopback.
+        assert!(validate_authorization_url("http://127.0.0.1:9000/authorize?state=1", &loopback).is_ok());
+        assert!(validate_authorization_url("http://localhost:9000/authorize?state=1", &loopback).is_ok());
+        assert!(validate_authorization_url("http://[::1]:9000/authorize?state=1", &loopback).is_ok());
+        for bad in [
+            "file:///Applications/Calculator.app",
+            "javascript:alert(1)",
+            "ms-msdt:/id",
+            "http://auth.example.com/authorize",
+            "http://127.0.0.1:9000/authorize",
+            "https://127.0.0.1/authorize",
+            "https://localhost/authorize",
+            "https://sub.localhost/authorize",
+            "https://192.168.1.1/authorize",
+            "https://10.0.0.1/authorize",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://100.64.0.1/authorize",
+            "https://[::1]/authorize",
+            "https://[::ffff:127.0.0.1]/authorize",
+            "https://[fe80::1]/authorize",
+            "https://[fc00::1]/authorize",
+            "https://user:pass@auth.example.com/authorize",
+            "https://user@auth.example.com/authorize",
+            "https://auth.example.com/authorize?x=1\r\n",
+        ] {
+            assert!(validate_authorization_url(bad, &public).is_err(), "{bad}");
+        }
+        // Even for a loopback connector, private LAN IPs, non-loopback HTTP, and credentials fail.
+        for bad in [
+            "http://auth.example.com/authorize",
+            "https://192.168.1.1/authorize",
+            "https://user:pass@localhost/authorize",
+            "file:///tmp/auth",
+        ] {
+            assert!(validate_authorization_url(bad, &loopback).is_err(), "{bad}");
         }
     }
     #[tokio::test]

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, stat, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { validateConfig, launchAgent, windowsTask, startControl, controlRequest, connectorIdentity } from '../service.mjs';
+import { validateConfig, launchAgent, windowsTask, startControl, controlRequest, connectorIdentity, revokeConnector, uninstallConnector, privateFile } from '../service.mjs';
 
 const config = { origin: 'https://relay.example', binary: path.resolve('kitsuvo'), profile: path.resolve('isolated-test-profile'), node: process.execPath, script: path.resolve('service.mjs'), consent: 'isolated-browser-cloud-access-v1' };
 test('persistent startup requires explicit consent and fixed HTTPS destination', () => {
@@ -115,4 +115,68 @@ test('connector and service reviews label client details as claimed and show rel
   assert.match(same, /"Codex\\u202e"/, 'untrusted metadata cannot write terminal control characters');
   const legacy = reviewDetails({ clientName: 'Codex', redirectUri: 'http://127.0.0.1/callback' });
   assert.doesNotMatch(legacy, /Sign-in page opened|WARNING/, 'older relays send no provenance'); assert.match(legacy, /Only approve if you opened this sign-in page yourself/);
+});
+
+test('revokeConnector treats missing config, missing identity and relay 404 as nothing to revoke', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'kitsuvo-revoke-missing-'));
+  try {
+    assert.equal(await revokeConnector(directory), false, 'missing config.json');
+    await privateFile(path.join(directory, 'config.json'), config);
+    assert.equal(await revokeConnector(directory), false, 'missing identity.json');
+    await connectorIdentity(directory, config.origin);
+    assert.equal(await revokeConnector(directory, { fetch: async () => new Response(null, { status: 404 }) }), false, 'relay 404');
+    assert.equal(await revokeConnector(directory, { fetch: async () => new Response('{"revoked":true}', { status: 200 }) }), true, 'relay 200');
+    await assert.rejects(revokeConnector(directory, { fetch: async () => new Response(null, { status: 503 }) }), /not confirmed/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('uninstallConnector always removes service and local files on 404, ENOENT, or offline relay', async () => {
+  const exists = file => stat(file).then(() => true, () => false);
+  for (const scenario of [
+    { name: 'missing files', setup: async () => {}, fetch: async () => { throw new Error('must not fetch'); }, expectWarn: false },
+    { name: 'relay 404', setup: async dir => { await privateFile(path.join(dir, 'config.json'), config); await connectorIdentity(dir, config.origin); }, fetch: async () => new Response(null, { status: 404 }), expectWarn: false },
+    { name: 'offline relay', setup: async dir => { await privateFile(path.join(dir, 'config.json'), config); await connectorIdentity(dir, config.origin); }, fetch: async () => { throw new Error('network down'); }, expectWarn: true },
+    { name: 'relay 503', setup: async dir => { await privateFile(path.join(dir, 'config.json'), config); await connectorIdentity(dir, config.origin); }, fetch: async () => new Response(null, { status: 503 }), expectWarn: true },
+  ]) {
+    const directory = await mkdtemp(path.join(tmpdir(), 'kitsuvo-uninstall-'));
+    let removedService = 0; const warnings = [], logs = [];
+    try {
+      await scenario.setup(directory);
+      const outcome = await uninstallConnector(directory, {
+        removeService: async () => { removedService++; },
+        revoke: dir => revokeConnector(dir, { fetch: scenario.fetch }),
+        warn: msg => warnings.push(msg),
+        log: msg => logs.push(msg),
+      });
+      assert.equal(removedService, 1, `${scenario.name}: service removed`);
+      assert.equal(await exists(path.join(directory, 'config.json')), false, `${scenario.name}: config.json removed`);
+      assert.equal(await exists(path.join(directory, 'identity.json')), false, `${scenario.name}: identity.json removed`);
+      assert.equal(outcome.warned, scenario.expectWarn, `${scenario.name}: warned flag`);
+      assert.equal(warnings.length > 0, scenario.expectWarn, `${scenario.name}: warning logged`);
+      if (!scenario.expectWarn) assert.equal(logs.length, 1, `${scenario.name}: confirmation logged`);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+test('uninstall asks the relay to forget the identity; plain revoke does not', async () => {
+  for (const [name, run, forget] of [
+    ['revoke', (dir, fetch) => revokeConnector(dir, { fetch }), false],
+    ['uninstall', (dir, fetch) => uninstallConnector(dir, { removeService: async () => {}, revoke: (d, options) => revokeConnector(d, { ...options, fetch }), warn: () => {}, log: () => {} }), true],
+  ]) {
+    const directory = await mkdtemp(path.join(tmpdir(), 'kitsuvo-forget-'));
+    try {
+      await privateFile(path.join(directory, 'config.json'), config);
+      await connectorIdentity(directory, config.origin);
+      const seen = [];
+      await run(directory, async (_url, init) => { seen.push(init.headers); return new Response('{"revoked":true}', { status: 200 }); });
+      assert.equal(seen.length, 1, name);
+      assert.equal(seen[0]['X-Kitsuvo-Connector-Forget'], forget ? '1' : undefined, name);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
 });

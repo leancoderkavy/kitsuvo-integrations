@@ -14,10 +14,13 @@ export function createSessions({ capacity = 64, idleMs = 900000, maxRequestBodyS
   const sessions = new Map(), creatingGroups = new Map(), creatingSources = new Map(); let creating = 0;
   const oldest = match => { let found; for (const item of sessions.values()) if (match(item) && (!found || item.touched < found.touched)) found = item; return found; };
   const heaviest = () => {
-    const counts = new Map(creatingSources); let top, most = 0;
+    const counts = new Map(); let top, most = 0;
     for (const item of sessions.values()) counts.set(item.source, (counts.get(item.source) || 0) + 1);
-    for (const [source, n] of counts) if (n > most) { most = n; top = source; }
-    return oldest(item => item.source === top);
+    for (const [source, established] of counts) {
+      const n = established + (creatingSources.get(source) || 0);
+      if (n > most) { most = n; top = source; }
+    }
+    return top === undefined ? undefined : oldest(item => item.source === top);
   };
   const remove = item => {
     if (item.transport.sessionId) sessions.delete(item.transport.sessionId);

@@ -118,15 +118,20 @@ async function offline(f, headers) {
 
 async function fixture(t, durable = false, { telemetry, trustedProxyHops=0, clock } = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), 'kitsuvo-relay-'));
-  t.after(() => rm(directory, {recursive:true,force:true}));
+  let relay;
+  // close() flushes the last write, including after a fixture restart.
+  // Removing the directory first can race that flush or strand the server.
+  t.after(async () => {
+    try { await relay?.close(); }
+    finally { await rm(directory, {recursive:true,force:true}); }
+  });
   const stateFile = durable ? path.join(directory, 'state.json') : undefined;
   const reserve = createServer();
   await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${reserve.address().port}`;
   await new Promise(resolve => reserve.close(resolve));
-  let relay = createRelay({ origin, stateFile, telemetry, trustedProxyHops, clock });
+  relay = createRelay({ origin, stateFile, telemetry, trustedProxyHops, clock });
   await new Promise(resolve => relay.http.listen(new URL(origin).port, '127.0.0.1', resolve));
-  t.after(() => relay.close());
   const post = (path, values) => fetch(origin + path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(values) });
   async function browser(label, app = false, overrides = {}, connectorKey) {
     const events = new EventEmitter();
@@ -1328,4 +1333,180 @@ test('a failed durable write undoes code and refresh consumption, so the client\
   const rotated = await retry(refresh);
   assert.equal((await fetch(f.origin + '/userinfo', { headers: { Authorization: 'Bearer ' + rotated.access_token } })).status, 200);
   assert.equal((await refresh()).status, 400, 'the refresh token is spent once the rotation is saved');
+});
+
+test('remote terminal survives access-token rotation while queued and transient host busy without killing shell', { timeout: 20000 }, async t => {
+  const f = await fixture(t), browser = await f.browser('terminal race'), page = { redirect_uris: [f.origin + '/remote'] };
+  const client = await f.client(page);
+  t.after(() => browser.socket.close());
+  const first = await (await f.exchange(client, await f.authorize(client, browser))).json();
+  const terminal = (body, token) => fetch(f.origin + '/remote/terminal', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Origin: f.origin },
+    body: JSON.stringify(body),
+  });
+  let holdFirstPoll, firstPollArrived;
+  const firstPollGate = new Promise(r => { holdFirstPoll = r; });
+  const firstPollSeen = new Promise(r => { firstPollArrived = r; });
+  const actions = [];
+  let holdNextPoll = false;
+  browser.events.on('terminal', msg => {
+    actions.push(msg.params.action);
+    if (msg.params.action === 'poll' && holdNextPoll) {
+      holdNextPoll = false;
+      firstPollArrived();
+      void firstPollGate.then(() => {
+        browser.socket.send(JSON.stringify({ type: 'result', id: msg.id, result: { session: msg.params.session, state: 'running', data: '' } }));
+      });
+      return;
+    }
+    if (msg.params.action === 'input' && msg.params.data === 'busy') {
+      browser.socket.send(JSON.stringify({ type: 'result', id: msg.id, error: 'Terminal input is busy' }));
+      return;
+    }
+    browser.socket.send(JSON.stringify({ type: 'result', id: msg.id, result: {
+      session: msg.params.session,
+      state: msg.params.action === 'stop' ? 'closed' : 'running',
+      data: '',
+    } }));
+  });
+  browser.socket.send(JSON.stringify({ type: 'capabilities', terminal: true, computer: 'Test host' }));
+  for (let n = 0; n < 20; n++) {
+    const info = await (await fetch(f.origin + '/remote/computer', { headers: { Authorization: `Bearer ${first.access_token}` } })).json();
+    if (info.terminal) break;
+    await new Promise(r => setTimeout(r, 10));
+  }
+  const session = (await (await terminal({ action: 'request' }, first.access_token)).json()).session;
+  // Queue a second terminal call behind a held poll, then rotate the access token under the same grant.
+  holdNextPoll = true;
+  const held = terminal({ action: 'poll', session }, first.access_token);
+  await firstPollSeen;
+  const queued = terminal({ action: 'poll', session }, first.access_token);
+  await new Promise(r => setTimeout(r, 20));
+  const rotated = await (await f.post('/token', { grant_type: 'refresh_token', client_id: client.client_id, refresh_token: first.refresh_token, resource: f.origin + '/mcp' })).json();
+  holdFirstPoll();
+  assert.equal((await held).status, 200);
+  assert.equal((await queued).status, 200, 'queued terminal call survives token rotation under the same grant');
+  // Transient host busy returns 429 without killing the shell.
+  assert.equal((await terminal({ action: 'input', session, data: 'busy' }, rotated.access_token)).status, 429);
+  assert.ok(!actions.includes('stop'), 'transient busy must not stop the shell');
+  assert.equal((await terminal({ action: 'poll', session }, rotated.access_token)).status, 200);
+  // Revoking the grant while a call is queued returns 401 (never 500) and stops the shell.
+  holdNextPoll = true;
+  let releaseSecond, secondArrived;
+  const secondGate = new Promise(r => { releaseSecond = r; });
+  const secondSeen = new Promise(r => { secondArrived = r; });
+  browser.events.removeAllListeners('terminal');
+  browser.events.on('terminal', msg => {
+    actions.push(msg.params.action);
+    if (msg.params.action === 'poll' && holdNextPoll) {
+      holdNextPoll = false;
+      secondArrived();
+      void secondGate.then(() => {
+        browser.socket.send(JSON.stringify({ type: 'result', id: msg.id, result: { session: msg.params.session, state: 'running', data: '' } }));
+      });
+      return;
+    }
+    browser.socket.send(JSON.stringify({ type: 'result', id: msg.id, result: { session: msg.params.session, state: 'closed', data: '' } }));
+  });
+  const held2 = terminal({ action: 'poll', session }, rotated.access_token);
+  await secondSeen;
+  const queuedRevoked = terminal({ action: 'poll', session }, rotated.access_token);
+  await new Promise(r => setTimeout(r, 20));
+  await f.post('/revoke', { client_id: client.client_id, token: rotated.refresh_token });
+  releaseSecond();
+  const [res1, res2] = await Promise.all([held2, queuedRevoked]);
+  assert.ok([401, 404].includes(res1.status), `revoked in-flight status ${res1.status}`);
+  assert.equal(res2.status, 401, 'revoked queued call returns 401 instead of 500');
+  assert.ok(actions.includes('stop'));
+});
+
+test('aborted enrollment rolls back identity persistence and /connector/revoke frees the identity slot', { timeout: 10000 }, async t => {
+  const reserve = createServer();
+  await new Promise(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${reserve.address().port}`;
+  await new Promise(resolve => reserve.close(resolve));
+  let pauseNextPersist = false, persistPaused, releasePersist, persistCalls = 0;
+  const clients = new Map(), tokens = new Map(), identities = new Map();
+  const store = {
+    clients, tokens, identities,
+    check() {},
+    save() { return this.persist(); },
+    flush() { return this.persist(); },
+    persist() {
+      persistCalls++;
+      if (pauseNextPersist) {
+        pauseNextPersist = false;
+        return new Promise(resolve => { releasePersist = resolve; persistPaused?.(); });
+      }
+      return Promise.resolve();
+    },
+  };
+  const relay = createRelay({ origin, stateFile: 'in-memory', store });
+  await new Promise(resolve => relay.http.listen(new URL(origin).port, '127.0.0.1', resolve));
+  t.after(() => relay.close());
+  const register = async () => (await fetch(origin + '/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ client_name: 'Fixture', redirect_uris: ['http://127.0.0.1/cb'], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] }),
+  })).json();
+  const startAuth = async client => {
+    const verifier = randomBytes(32).toString('base64url');
+    const params = new URLSearchParams({ client_id: client.client_id, response_type: 'code', redirect_uri: client.redirect_uris[0], code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', scope: 'browser', resource: origin + '/mcp' });
+    const text = await (await fetch(origin + '/authorize?' + params)).text();
+    return text.match(/approve ([A-Za-z0-9_-]{43})/)[1];
+  };
+  const connectKeyed = async key => {
+    const events = new EventEmitter();
+    const conn = connectBrowser({ origin, connectorKey: key, backend: { async listTools() { return { tools: [] }; }, async callTool() { return { content: [] }; } }, onMessage: m => events.emit(m.type, m) });
+    conn.socket.on('error', () => {});
+    await once(events, 'connected');
+    return { ...conn, events };
+  };
+  // 1. Aborted enrollment during persist() rolls back identities and triggers follow-up persist.
+  const client1 = await register();
+  const code1 = await startAuth(client1);
+  const key1 = randomBytes(32).toString('base64url');
+  const b1 = await connectKeyed(key1);
+  const paused = new Promise(resolve => { persistPaused = resolve; });
+  pauseNextPersist = true;
+  b1.approve(code1);
+  await paused;
+  assert.equal(identities.size, 1, 'identity inserted before persist completes');
+  const callsBeforeRollback = persistCalls;
+  const closed = once(b1.socket, 'close');
+  b1.socket.close();
+  await closed;
+  await new Promise(r => setTimeout(r, 20));
+  releasePersist();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(identities.size, 0, 'aborted enrollment rolls back identities');
+  assert.ok(persistCalls > callsBeforeRollback, 'rollback persists removal');
+  // 2. POST /connector/revoke deletes identityKey from identities.
+  const client2 = await register();
+  const code2 = await startAuth(client2);
+  const key2 = randomBytes(32).toString('base64url');
+  const b2 = await connectKeyed(key2);
+  t.after(() => b2.socket.close());
+  const approved = once(b2.events, 'approved');
+  b2.approve(code2);
+  await approved;
+  assert.equal(identities.size, 1);
+  const plainRevoke = await fetch(origin + '/connector/revoke', { method: 'POST', headers: { 'X-Kitsuvo-Connector-Key': key2 } });
+  assert.equal(plainRevoke.status, 200);
+  assert.equal(identities.size, 1, 'plain revoke keeps the installed connector enrolled');
+  const revoked = await fetch(origin + '/connector/revoke', { method: 'POST', headers: { 'X-Kitsuvo-Connector-Key': key2, 'X-Kitsuvo-Connector-Forget': '1' } });
+  assert.equal(revoked.status, 200);
+  assert.equal(identities.size, 0, 'uninstall revoke frees the identity slot');
+  const secondRevoke = await fetch(origin + '/connector/revoke', { method: 'POST', headers: { 'X-Kitsuvo-Connector-Key': key2 } });
+  assert.equal(secondRevoke.status, 404);
+});
+
+test('rejected review/approval messages include the request id', async t => {
+  const f = await fixture(t), browser = await f.browser('rejected-id');
+  t.after(() => browser.socket.close());
+  const unknownId = randomBytes(32).toString('base64url');
+  const rejected = once(browser.events, 'rejected');
+  browser.review(unknownId);
+  const [msg] = await rejected;
+  assert.equal(msg.id, unknownId);
 });

@@ -10,7 +10,7 @@ This plugin connects your AI client to Kitsuvo. Kitsuvo helps you inspect AI-bui
 
 - Set up the installed Kitsuvo desktop browser.
 - Open websites, read page text, and interact with accessible elements.
-- Inspect AI-builder, slop, and impersonation evidence without treating provenance as proof of harm.
+- Inspect AI-builder, slop, and impersonation clues without treating how a site was made as proof of harm.
 - Compare responsive layouts.
 - Browse directly in Codex’s live renderer with the `kitsuvo-codex` skill and
   request local Kitsuvo evidence for the selected page. This mode does not
@@ -24,7 +24,7 @@ Install Kitsuvo from https://kitsuvo.com on Windows or macOS and place `kitsuvo`
 The local server runs in Claude Code and Cowork. It does not run on Claude web or mobile. Read `browser_status` and request screenshots only when the connected build reports support for the requested capture mode. If status is unavailable or capture is unsupported, use snapshots and state that visual checks were not performed. Do not infer screenshot support from the operating system alone.
 
 Download and extract the integrations archive from https://kitsuvo.com/integrations.
-Run `claude plugin marketplace add .` from the extracted folder, then install in
+Run `claude plugin marketplace add ./` from the extracted folder, then install in
 Claude Code 2.1.275 or later with:
 
 ```text
@@ -37,7 +37,7 @@ The packaged plugin runs `kitsuvo mcp`, which uses the normal persistent browser
 
 The server receives tool arguments, including URLs and any text the user asks it to type. It returns page text, snapshots, reports, and supported screenshots to the connected AI client. Pages can contain personal data. The native browser may retain local cookies, history, settings, and downloads until the user clears data in the configured profile. Normal-profile mode shares that data with ordinary browsing; a separate profile retains its own data. There is no Kitsuvo-hosted data service in this package and no fixed automatic deletion period.
 
-Navigation contacts the websites the user opens. User-requested interactions can send entered text to those websites. Those destinations are chosen by the user, not a fixed vendor list. The plugin's skills do not add analytics or their own cloud upload service. If the user separately enables a cloud verdict provider in the native app, bounded page evidence is handled according to that provider's settings and terms. The connected AI client's data policy governs tool results it receives.
+Navigation contacts the websites the user opens. User-requested interactions can send entered text to those websites. Those destinations are chosen by the user, not a fixed vendor list. The plugin's skills do not add analytics or their own cloud upload service. If the user separately enables a cloud verdict provider in the native app, a short page summary is handled according to that provider's settings and terms. The connected AI client's data policy governs tool results it receives.
 
 Privacy: https://kitsuvo.com/privacy
 Terms: https://kitsuvo.com/terms

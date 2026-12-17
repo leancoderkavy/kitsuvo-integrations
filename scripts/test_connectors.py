@@ -74,6 +74,7 @@ class ConnectorContracts(unittest.TestCase):
 
     def run_client(self, *args):
         env = dict(os.environ, KITSUVO_TEST_SECRET='must-not-leak')
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args -- unit test runs compiled connector test binary with list argv (no shell)
         return subprocess.run([str(BINARY), '--config', str(self.registry), *args],
                               env=env, capture_output=True, text=True, timeout=90)
 

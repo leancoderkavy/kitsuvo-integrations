@@ -167,7 +167,10 @@ function renderElements(items) {
       input.value = value; input.setAttribute('aria-label', `Text for ${name || role}`);
       const type = document.createElement('button');
       type.type = 'button'; type.textContent = 'Type';
-      type.onclick = () => act('browser_type', { ref, text: input.value, clear: true, output: 'none' });
+      type.setAttribute('aria-label', `Type in ${name || role}`);
+      const submit = () => act('browser_type', { ref, text: input.value, clear: true, output: 'none' });
+      type.onclick = submit;
+      input.onkeydown = event => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); submit(); } };
       li.append(input, type);
     } else {
       const click = document.createElement('button');
@@ -211,8 +214,15 @@ async function act(name, args) {
   finally { if (gen === generation) { busy = false; setDisabled(false); } }
 }
 
+let lastFocused = null;
 function setDisabled(on) {
+  if (on && $('browserPanel').contains(document.activeElement)) lastFocused = document.activeElement;
   for (const node of $('browserPanel').querySelectorAll('button, input')) if (node.id !== 'live') node.disabled = on;
+  if (!on && lastFocused) {
+    const target = lastFocused.isConnected && !lastFocused.disabled ? lastFocused : $('status');
+    lastFocused = null;
+    target?.focus?.();
+  }
 }
 
 function failed(error) {
@@ -278,6 +288,7 @@ function wire() {
   $('view').onclick = event => {
     if (!hasView || $('view').hidden) return;
     const box = $('view').getBoundingClientRect();
+    if (!(box.width > 0 && box.height > 0)) return;
     const fx = Math.min(1, Math.max(0, (event.clientX - box.left) / box.width));
     const fy = Math.min(1, Math.max(0, (event.clientY - box.top) / box.height));
     // The screenshot is the viewport, so a fraction of it is a fraction of the viewport.

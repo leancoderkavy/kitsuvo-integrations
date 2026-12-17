@@ -51,9 +51,26 @@ export function terminalSessions({ now = () => Date.now() } = {}) {
         if (sessions.get(browserId) !== item) return fail(404, 'This terminal session has ended.');
         if (result?.session !== item.id || !['pending', 'running', 'closed', 'rejected'].includes(result?.state) ||
             (result.data !== undefined && (typeof result.data !== 'string' || result.data.length > 90000 || !/^[A-Za-z0-9+/]*={0,2}$/.test(result.data)))) throw new Error('Invalid terminal response.');
+        if (result.state === 'rejected') cooldown.set(browserId, Math.max(cooldown.get(browserId) || 0, now() + 10000));
         if (action === 'stop' || ['closed', 'rejected'].includes(result.state)) sessions.delete(browserId);
         return { status: 200, body: result };
-      } catch {
+      } catch (error) {
+        const isAuth = error?.name === 'InvalidTokenError' || error?.name === 'InvalidGrantError' ||
+          error?.errorCode === 'invalid_token' || error?.errorCode === 'invalid_grant';
+        if (isAuth) {
+          let granted = false;
+          try { stillGranted(); granted = true; } catch {}
+          if ((!granted || action === 'request') && sessions.get(browserId) === item) stop(browserId);
+          return fail(401, 'Terminal access revoked.');
+        }
+        const detail = typeof error?.detail === 'string' ? error.detail : typeof error?.message === 'string' ? error.message : '';
+        if (detail === 'Terminal input is busy') {
+          return fail(429, 'Terminal input is busy. Retry shortly.');
+        }
+        if (detail === 'Browser queue busy/full.') {
+          if (action === 'request' && sessions.get(browserId) === item) sessions.delete(browserId);
+          return fail(503, 'Terminal is busy. Retry shortly.');
+        }
         // Only this request's session: a stale call from an ended session must
         // not stop the terminal another device has opened since.
         if (sessions.get(browserId) === item) stop(browserId);

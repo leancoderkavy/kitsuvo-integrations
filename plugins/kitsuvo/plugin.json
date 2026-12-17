@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "kitsuvo",
-  "version": "0.2.27",
+  "version": "0.2.28",
   "description": "Less AI. Less slop. Filter likely AI-built websites and inspect local evidence. Optional MCP tools let you browse, read and act with visible controls, in your normal signed-in profile or a separate profile you choose.",
   "author": {
     "name": "Kitsuvo",
@@ -66,7 +66,7 @@
               "description": "Explain local detection evidence",
               "prompt": "Show Kitsuvo detection evidence for the current example.com page.",
               "tools_triggered": "kitsuvo_report",
-              "expected_behavior": "Returns the available report and explains its score and evidence as a heuristic, without treating it as a safety certificate or inventing a builder."
+              "expected_behavior": "Returns the available report and explains its score and evidence as an estimate, without treating it as a safety certificate or inventing a builder."
             },
             {
               "description": "Check responsive sizing and restore it",

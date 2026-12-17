@@ -82,7 +82,7 @@ const display = value => JSON.stringify(value).replace(/[\u007f-\u009f\u202a-\u2
 // `clock` exists for tests that simulate days of refresh cycles: `wall` is
 // epoch milliseconds, `monotonic` a performance.now()-style reading.
 const systemClock = { wall: () => Date.now(), monotonic: () => performance.now() };
-export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trustedProxyHops = 0, clock = systemClock, plusKey }) {
+export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trustedProxyHops = 0, clock = systemClock, plusKey, store: injectedStore }) {
   const plusKeyObject = plusPublicKey(plusKey);
   if (![0, 1].includes(trustedProxyHops)) throw new Error('Configure zero or one trusted proxy hop.');
   // Expiry uses wall time read once at startup, advanced by the monotonic clock.
@@ -100,7 +100,7 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
     throw new Error('Relay origin must be an HTTPS origin, or explicit loopback HTTP for development.');
   }
   const resource = new URL('/mcp', issuer);
-  const store = durableStore(stateFile, issuer.origin, { tokens: limits.tokenRecords }, { now: clock.wall });
+  const store = injectedStore ?? durableStore(stateFile, issuer.origin, { tokens: limits.tokenRecords }, { now: clock.wall });
   const { clients, tokens, identities } = store;
   // Only a client whose sole redirect is the relay's /remote page is treated as
   // that page. Its name is self-asserted like any other client's.
@@ -379,18 +379,29 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
     const credential = _req.headers['x-kitsuvo-connector-key'];
     if (typeof credential !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(credential)) return res.status(403).end();
     try {
-      store.check(); const identity = identities.get(digest(credential));
+      store.check(); const identityKey = digest(credential), identity = identities.get(identityKey);
       if (!identity) return res.status(404).end();
-      await revokeBrowser(identity.browserId); return res.json({revoked:true});
+      await revokeBrowser(identity.browserId);
+      // Only uninstall forgets the identity; a plain revoke keeps the
+      // installed connector enrolled so it reconnects without re-approval.
+      if (_req.headers['x-kitsuvo-connector-forget'] === '1') {
+        identities.delete(identityKey);
+        try { await persist(); } catch (error) { identities.set(identityKey, identity); throw error; }
+      }
+      return res.json({revoked:true});
     } catch { return res.status(503).end(); }
   });
+  const remoteHtmlParts = remotePage['remote.html']?.body?.toString().split('__KITSUVO_STYLE_NONCE__');
   // The page itself holds no secrets; tokens stay in the visiting tab.
   for (const [route, file] of [['/remote', 'remote.html'], ['/remote.css', 'remote.css'], ['/remote.js', 'remote-page.mjs'], ['/xterm.js', 'xterm.js'], ['/addon-fit.js', 'addon-fit.js'], ['/xterm.css', 'xterm.css']]) {
     app.get(route, (_req, res) => {
-      const styleNonce = nonce();
-      const csp = file === 'remote.html' ? remoteCsp.replace("style-src 'self'", `style-src 'self' 'nonce-${styleNonce}'`) : remoteCsp;
-      const body = file === 'remote.html' ? Buffer.from(remotePage[file].body.toString().replace('__KITSUVO_STYLE_NONCE__', styleNonce)) : remotePage[file].body;
-      res.set({ 'Content-Security-Policy': csp, 'Content-Type': `${remotePage[file].type}; charset=utf-8` }).send(body);
+      if (file === 'remote.html' && remoteHtmlParts?.length === 2) {
+        const styleNonce = nonce();
+        const csp = remoteCsp.replace("style-src 'self'", `style-src 'self' 'nonce-${styleNonce}'`);
+        return res.set({ 'Content-Security-Policy': csp, 'Content-Type': `${remotePage[file].type}; charset=utf-8` })
+          .send(remoteHtmlParts[0] + styleNonce + remoteHtmlParts[1]);
+      }
+      res.set({ 'Content-Security-Policy': remoteCsp, 'Content-Type': `${remotePage[file].type}; charset=utf-8` }).send(remotePage[file].body);
     });
   }
   // Unapproved registrations live for a day; cap how many one source holds.
@@ -433,18 +444,43 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
     if (!remotePageClient(req.auth.clientId)) return res.status(403).json({ error: 'Terminal access is available only from the Kitsuvo remote control page.' });
     next();
   }, express.json({ limit: '16kb' }), async (req, res) => {
-    const grant = record(tokens, req.auth.token);
-    const browserId = grant.browserId;
-    const result = await terminals.handle({ browserId, grantId: grant.grantId,
-      client: terminalLabel(grant.grantId),
-      browser: browsers.get(browserId), body: req.body, authorize() {
-        const current = record(tokens, req.auth.token);
-        if (current.kind !== 'access' || current.grantId !== grant.grantId) throw new InvalidTokenError('Terminal access revoked.');
-      }, stillGranted() {
-        if (![...tokens.values()].some(item => !item.used && item.kind === 'access' && item.grantId === grant.grantId && item.expiresAt > now())) {
-          throw new InvalidTokenError('Terminal access revoked.');
+    let browserId = req.auth.extra?.browserId, grantId = req.auth.extra?.grantId;
+    if (!browserId || !grantId) {
+      let grant;
+      try { grant = record(tokens, req.auth.token); }
+      catch (error) {
+        if (error instanceof InvalidGrantError || error instanceof InvalidTokenError) {
+          return res.status(401).json({ error: 'Terminal access revoked.' });
         }
-      } });
+        throw error;
+      }
+      browserId = grant.browserId;
+      grantId = grant.grantId;
+    }
+    const hasActiveAccessGrant = () => {
+      const t = now();
+      for (const item of tokens.values()) {
+        if (!item.used && item.kind === 'access' && item.grantId === grantId && item.expiresAt > t) return true;
+      }
+      return false;
+    };
+    const stillGranted = () => {
+      store.check();
+      if ((!browsers.has(browserId) && !durable(browserId)) || !hasActiveAccessGrant()) {
+        throw new InvalidTokenError('Terminal access revoked.');
+      }
+    };
+    try { stillGranted(); }
+    catch (error) {
+      if (error instanceof InvalidGrantError || error instanceof InvalidTokenError) {
+        return res.status(401).json({ error: 'Terminal access revoked.' });
+      }
+      throw error;
+    }
+    const result = await terminals.handle({ browserId, grantId,
+      client: terminalLabel(grantId),
+      browser: browsers.get(browserId), body: req.body,
+      authorize: stillGranted, stillGranted });
     res.status(result.status).json(result.body);
   });
 
@@ -600,11 +636,12 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       return queue.run((signal,remainingMs) => new Promise((resolve, reject) => {
         options.authorize();
         if (socket.readyState !== WebSocket.OPEN) return reject(new Error('Disconnected'));
+        const deadlineMs = remainingMs();
         const callId = nonce();
         const cancel = () => { pending.delete(callId); send({ type: 'cancel', id: callId }); reject(new Error('Browser request cancelled.')); };
         signal.addEventListener('abort', cancel, { once: true });
         pending.set(callId, { resolve, reject, cleanup: () => signal.removeEventListener('abort', cancel) });
-        send({ type: 'call', id: callId, method, params, deadlineMs:remainingMs() });
+        send({ type: 'call', id: callId, method, params, deadlineMs });
       }), options);
     } };
     if (!established) messageLimit(socket, limits.pendingMessageBytes);
@@ -632,7 +669,7 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
       }
       trim(requests);
       const request = requests.get(message.id);
-      if (!request || request.browserId) return send({ type: 'rejected', message: 'Approval expired or already used.' });
+      if (!request || request.browserId) return send({ type: 'rejected', id: typeof message.id === 'string' ? message.id : undefined, message: 'Approval expired or already used.' });
       // The name and redirect are whatever the app registered. Only the request's
       // age and whether it came from this connector's network are relay-observed.
       // Networks are IPv4 addresses or IPv6 /56s; a dual-stack home can reach the
@@ -649,7 +686,7 @@ export function createRelay({ origin, stateFile, telemetry = noopTelemetry, trus
         identity.expiresAt = now() + 90 * 86400;
         bounded(identities, identityKey, identity);
         try { await persist(); } catch (error) { identities.delete(identityKey); throw error; }
-        if (socket.readyState !== WebSocket.OPEN) return;
+        if (socket.readyState !== WebSocket.OPEN) { identities.delete(identityKey); void persist().catch(() => {}); return; }
         browser.established = true; pendingIdentities.delete(identityKey); clearTimeout(enrollmentTimer);
         messageLimit(socket, limits.connectorMessageBytes);
         send({ type: 'connected', durable: true, plus: true, terminal: true });
@@ -753,7 +790,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   process.once('SIGTERM', () => { void shutdown(); });
   process.once('SIGINT', () => { void shutdown(); });
-  process.once('unhandledRejection', error => telemetry.captureException(error, { source: 'unhandled-rejection' }));
+  process.on('unhandledRejection', error => telemetry.captureException(error, { source: 'unhandled-rejection' }));
   process.once('uncaughtException', error => {
     telemetry.captureException(error, { source: 'uncaught-exception' });
     void shutdown(1);

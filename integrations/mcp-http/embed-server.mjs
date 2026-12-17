@@ -43,11 +43,19 @@ export async function serveEmbed(req, res, backend, serialize) {
     send(415, 'text/plain; charset=utf-8', 'Expected application/json.'); return;
   }
   const chunks = []; let size = 0;
-  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > 16384) { req.resume(); send(413, 'text/plain; charset=utf-8', 'Embed arguments are too large.'); return; }
-    chunks.push(chunk);
+  try {
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      size += chunk.length;
+      if (size > 16384) break;
+      chunks.push(chunk);
+    }
+  } catch {
+    if (!res.destroyed) send(400, 'text/plain; charset=utf-8', 'Incomplete embed request.');
+    return;
   }
+  // Drain only after the iterator has detached; resuming inside the loop left
+  // the remainder unread, stalling the next request on a keep-alive socket.
+  if (size > 16384) { req.resume(); send(413, 'text/plain; charset=utf-8', 'Embed arguments are too large.'); return; }
   let params;
   try { params = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
   catch { send(400, 'text/plain; charset=utf-8', 'Invalid JSON.'); return; }

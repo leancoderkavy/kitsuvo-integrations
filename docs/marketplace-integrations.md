@@ -21,7 +21,7 @@ account-wide access boundary, generated client formats and qualification.
 Gemini CLI, Cline, Continue, LM Studio, Devin and workflow recipes for n8n,
 Zapier and Dify. The Claude Desktop bundle is
 `https://kitsuvo.com/downloads/kitsuvo-desktop-0.2.12.mcpb`. The remote plugin
-variant is `https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.15.zip`.
+variant is `https://kitsuvo.com/downloads/kitsuvo-cloud-plugin-0.2.16.zip`.
 Each requires the user’s own installed browser; neither implies directory approval.
 
 ## Point a chat at an already open window
@@ -98,7 +98,7 @@ Keep `args: ["mcp"]`. Plugin installation does not install the native browser.
 An installed plugin is cached by its host; edit/reinstall the plugin copy or
 configure a separate native MCP connection when using a custom executable path.
 
-Download and extract `https://kitsuvo.com/downloads/kitsuvo-integrations-0.2.38.zip`.
+Download and extract `https://kitsuvo.com/downloads/kitsuvo-integrations-0.2.51.zip`.
 It contains the local marketplace manifests, branded plugin, four skills, and
 loopback HTTP MCP bridge with its locked dependencies and tests. Commands below
 run from the extracted directory or an authorized repository checkout.
@@ -106,7 +106,7 @@ run from the extracted directory or an authorized repository checkout.
 Claude Code, from that directory:
 
 ```sh
-claude plugin marketplace add .
+claude plugin marketplace add ./
 claude plugin install kitsuvo@kitsuvo-browser
 ```
 

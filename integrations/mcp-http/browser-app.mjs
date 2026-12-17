@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 // A host can share one MCP connection across chats. Keep each panel's current
 // tab separate from that connection's implicit active tab.
 const panels = new WeakMap();
+export const MAX_PANELS = 500;
 
 export const APP_URI = 'ui://kitsuvo/browser.html';
 export const APP_MIME = 'text/html;profile=mcp-app';
@@ -195,7 +196,9 @@ export async function callBrowserApp(backend, name, args = {}, signal, meta, rem
     state.tab ??= state.tabs.find(item => item.selected)?.tab ?? state.tabs.find(item => item.active)?.tab;
     if (panelId && state.tab !== undefined) {
       owned.add(state.tab);
+      contexts.delete(panelId);
       contexts.set(panelId, { tab: state.tab, owned, document: state.document_id });
+      while (contexts.size > MAX_PANELS) contexts.delete(contexts.keys().next().value);
       await backend._kitsuvoPanelRecovery?.save(panelId, state.url);
     }
     let preview;

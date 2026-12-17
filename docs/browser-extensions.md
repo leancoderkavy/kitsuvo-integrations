@@ -246,8 +246,10 @@ mode choices stay saved and take effect if access is granted again.
 The **Setup guide** includes a replayable fictional search. It runs offline
 and asks for no site access. **Show**, **Why**, and **Show AI answer** are safe
 examples of revealing or inspecting results and AI answers independently.
-Finishing or skipping practice reveals three links for the same sample search
-on Google, Bing and DuckDuckGo. The search opens only when you choose a link.
+**Try it** offers the sample search on Google, Bing or DuckDuckGo when the
+extension has access to that engine and at least one filtering mode is on
+for it. The links are independent of practice. A search opens when you choose
+its link.
 On the results page, **Search filtering** in the toolbar popup shows the
 status for that tab, including counts when the filter ran and whether the
 engine needs access. **Recheck current page** retries the existing search

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appTools, callBrowserApp } from '../browser-app.mjs';
+import { appTools, callBrowserApp, MAX_PANELS } from '../browser-app.mjs';
 
 const text = value => ({ content: [{ type: 'text', text: value }] });
 const request = (name, arguments_) => ({ name, arguments: arguments_, _meta: { 'kitsuvo/deadlineMs': 180000 } });
@@ -204,4 +204,25 @@ test('panel accepts explicit session selection independently of the visible brow
   assert.equal(state.tabs[1].selected, true);
   assert.equal(state.tabs[2].active, true);
   assert.equal(state.tabs[2].selected, false);
+});
+
+test('panel contexts are LRU-capped at MAX_PANELS so long-lived backends cannot grow unboundedly', async () => {
+  let next = 1;
+  const native = { async callTool(p) {
+    if (p.name === 'browser_tabs' && p.arguments.action === 'new') return text(`Opened tab ${next++}.`);
+    if (p.name === 'browser_snapshot') return text(`Page: https://example.com/${p.arguments.tab}\nTitle: Tab ${p.arguments.tab}\nTab: ${p.arguments.tab}`);
+    if (p.name === 'browser_tabs') return text(`- tab ${p.arguments.tab || 1}: Tab (https://example.com/)`);
+    return { ...text('no screenshot'), isError: true };
+  } };
+  const ids = [];
+  for (let i = 0; i < MAX_PANELS; i++) {
+    ids.push((await callBrowserApp(native, 'kitsuvo_browser', {})).structuredContent.panelId);
+  }
+  // Touch the oldest panel (ids[0]) so ids[1] becomes the least recently used.
+  assert.equal((await callBrowserApp(native, 'kitsuvo_browser_refresh', { panelId: ids[0] })).isError, false);
+  // Creating one more panel evicts ids[1], not ids[0].
+  const extra = (await callBrowserApp(native, 'kitsuvo_browser', {})).structuredContent.panelId;
+  assert.equal((await callBrowserApp(native, 'kitsuvo_browser_refresh', { panelId: ids[1] })).isError, true, 'least recently used panel was evicted');
+  assert.equal((await callBrowserApp(native, 'kitsuvo_browser_refresh', { panelId: ids[0] })).isError, false, 'recently touched panel survived eviction');
+  assert.equal((await callBrowserApp(native, 'kitsuvo_browser_refresh', { panelId: extra })).isError, false);
 });

@@ -1,6 +1,6 @@
 {
   "name": "@kitsuvo/mcp-cloud",
-  "version": "0.2.14",
+  "version": "0.2.16",
   "private": true,
   "type": "module",
   "engines": {
@@ -14,11 +14,11 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "express": "5.3.0",
-    "express-rate-limit": "8.7.5",
+    "express-rate-limit": "8.7.6",
     "posthog-node": "5.74.0",
-    "ws": "8.23.0"
+    "ws": "8.23.3"
   },
   "overrides": {
-    "zod": "4.6.6"
+    "zod": "4.6.7"
   }
 }

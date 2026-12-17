@@ -124,3 +124,67 @@ test('a stale call from an ended session never stops the terminal another device
   assert.ok(!f.calls.some(call => call.action === 'stop' && call.session === second.body.session), 'no stop is sent for the new session');
   assert.equal((await f.send({ action: 'poll', session: second.body.session }, { grantId: 'other' })).status, 200, 'the other device keeps its terminal');
 });
+
+test('auth errors preserve the shell when the grant is still active, and kill it when revoked', async t => {
+  const f = fixture(t), session = (await f.send({ action: 'request' })).body.session;
+  f.setPhase('running');
+  const authError = Object.assign(new Error('Token rotated'), { name: 'InvalidTokenError', errorCode: 'invalid_token' });
+  const rotated = await f.send({ action: 'poll', session }, {
+    authorize() { throw authError; },
+    stillGranted() {},
+  });
+  assert.equal(rotated.status, 401);
+  assert.ok(!f.calls.some(call => call.action === 'stop'), 'a rotated token under an active grant must not kill the shell');
+  assert.equal((await f.send({ action: 'poll', session })).status, 200, 'the shell remains active');
+  const revoked = await f.send({ action: 'poll', session }, {
+    authorize() { throw authError; },
+    stillGranted() { throw authError; },
+  });
+  assert.equal(revoked.status, 401);
+  assert.equal(f.calls.at(-1).action, 'stop', 'a revoked grant stops the host shell');
+  assert.equal((await f.send({ action: 'poll', session })).status, 404);
+});
+
+test('transient host busy errors return 429/503 without killing the running shell', async t => {
+  const f = fixture(t), session = (await f.send({ action: 'request' })).body.session;
+  f.setPhase('running');
+  const original = f.browser.terminalCall;
+  f.browser.terminalCall = async (params, authorize) => {
+    authorize();
+    if (params.action === 'input' && params.data === 'busy') {
+      throw Object.assign(new Error('Local browser rejected request.'), { detail: 'Terminal input is busy' });
+    }
+    if (params.action === 'input' && params.data === 'queue') {
+      throw new Error('Browser queue busy/full.');
+    }
+    return original(params, authorize);
+  };
+  assert.equal((await f.send({ action: 'input', session, data: 'busy' })).status, 429);
+  assert.equal((await f.send({ action: 'input', session, data: 'queue' })).status, 503);
+  assert.ok(!f.calls.some(call => call.action === 'stop'), 'transient backpressure must not kill the shell');
+  const poll = await f.send({ action: 'poll', session });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.state, 'running');
+});
+
+test('a rejected remote-terminal request enforces a short cooldown even after the initial request window expires', async t => {
+  const f = fixture(t);
+  const first = await f.send({ action: 'request' });
+  assert.equal(first.status, 200);
+  // Keep the pending session alive past the 30s initial request cooldown before rejecting.
+  f.advance(12000); assert.equal((await f.send({ action: 'poll', session: first.body.session })).status, 200);
+  f.advance(12000); assert.equal((await f.send({ action: 'poll', session: first.body.session })).status, 200);
+  f.advance(10000);
+  f.setPhase('rejected');
+  const rejected = await f.send({ action: 'poll', session: first.body.session });
+  assert.equal(rejected.status, 200);
+  assert.equal(rejected.body.state, 'rejected');
+  assert.equal((await f.send({ action: 'request' })).status, 429, 'immediate retry after reject is blocked');
+  f.advance(9999);
+  assert.equal((await f.send({ action: 'request' })).status, 429, 'retry just before cooldown ends is blocked');
+  f.advance(2);
+  f.setPhase('pending');
+  const retry = await f.send({ action: 'request' });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.state, 'pending');
+});

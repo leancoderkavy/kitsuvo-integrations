@@ -94,3 +94,45 @@ test('without a source key, a full session table still refuses rather than evict
  assert.equal((await fetch(`http://127.0.0.1:${http.address().port}/mcp`,{method:'POST',headers,body})).status,200);
  assert.equal((await fetch(`http://127.0.0.1:${http.address().port}/mcp`,{method:'POST',headers,body})).status,503);
 });
+
+test('initializing-only sources cannot block heaviest-source eviction at capacity', async t => {
+ const sessions = createSessions({ capacity: 3, sourceCapacity: 3, sourceOf: owner => owner.split('/')[0] });
+ let releasePending, pendingArrived;
+ const pendingGate = new Promise(r => { releasePending = r; });
+ const pendingStarted = new Promise(r => { pendingArrived = r; });
+ let pendingCount = 0;
+ const http = createServer((req, res) => sessions.handle(req, res, req.headers['x-owner'], () => {
+  const server = new Server({ name: 'fixture', version: '1' }, { capabilities: {} });
+  if (req.headers['x-owner'].startsWith('SLOW/')) {
+   const connect = server.connect.bind(server);
+   server.connect = async transport => {
+    if (++pendingCount === 2) pendingArrived();
+    await pendingGate;
+    return connect(transport);
+   };
+  }
+  return server;
+ }).catch(() => { if (!res.headersSent) res.writeHead(500).end(); }));
+ await new Promise(r => http.listen(0, '127.0.0.1', r));
+ t.after(() => { releasePending(); sessions.close(); http.closeAllConnections(); http.close(); });
+ const url = `http://127.0.0.1:${http.address().port}/mcp`;
+ const base = { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' };
+ const initBody = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'p', version: '1' } } });
+ const open = owner => fetch(url, { method: 'POST', headers: { ...base, 'x-owner': owner }, body: initBody });
+ // 1 established session from A, 2 in-flight initializations from SLOW (0 established).
+ const aRes = await open('A/0');
+ assert.equal(aRes.status, 200);
+ const aId = aRes.headers.get('mcp-session-id');
+ await aRes.text();
+ const slow1 = open('SLOW/0'), slow2 = open('SLOW/1');
+ await pendingStarted;
+ // Table is at capacity (1 established + 2 creating = 3). SLOW has weight 2 > A's weight 1,
+ // but SLOW has 0 established sessions. A/0 must be evicted so B/0 succeeds instead of 503.
+ const bRes = await open('B/0');
+ assert.equal(bRes.status, 200, 'new source evicts an established session instead of 503 DoS');
+ await bRes.text();
+ const aPing = await fetch(url, { method: 'POST', headers: { ...base, 'x-owner': 'A/0', 'mcp-session-id': aId, 'mcp-protocol-version': '2025-06-18' }, body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }) });
+ assert.equal(aPing.status, 404, 'established session A/0 was evicted');
+ releasePending();
+ await Promise.all([slow1.then(r => r.text()), slow2.then(r => r.text())]);
+});
